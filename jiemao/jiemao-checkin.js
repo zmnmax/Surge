@@ -36,7 +36,9 @@ function capture() {
     const action = data.action || "";
 
     // 任务类接口探针：新出现的 action 通知一次，方便定位广告接口
-    if (action && /(task|ad|coin|reward)/i.test(action) && action !== "pet.user.app.my.signIn") {
+    // 按段匹配，避免 facade 里的 "ad" 误报
+    const isTaskAction = action.split(".").some(function (seg) { return /(task|ad|coin|reward)/i.test(seg) && seg !== "facade"; });
+    if (action && isTaskAction && action !== "pet.user.app.my.signIn") {
       let seen = [];
       try { seen = JSON.parse($persistentStore.read(SEEN_ACTIONS_KEY) || "[]"); } catch (e) {}
       if (seen.indexOf(action) === -1) {
@@ -177,7 +179,46 @@ function signIn() {
   });
 }
 
-if (MODE === "capture" || (typeof $request !== "undefined" && $request && $request.url)) {
+// 任务列表响应探针：广告奖励若是服务器回调，手机端只能从任务列表里找可领奖的任务
+function probeResponse() {
+  try {
+    const url = ($request && $request.url) || "";
+    if (url.indexOf("getTaskEntranceList") === -1) { $done({}); return; }
+    const data = JSON.parse(($response && $response.body) || "");
+    const found = [];
+    (function walk(node, depth) {
+      if (!node || depth > 6 || found.length >= 3) return;
+      if (Array.isArray(node)) { node.forEach(function (n) { walk(n, depth + 1); }); return; }
+      if (typeof node !== "object") return;
+      const text = JSON.stringify(node);
+      const name = node.taskName || node.name || node.title || node.taskTitle || "";
+      if (/广告/.test(name) || /广告/.test(text.slice(0, 200))) {
+        const slim = {};
+        Object.keys(node).forEach(function (k) {
+          if (/token|ticket|user|phone|mobile/i.test(k)) return;
+          const v = node[k];
+          if (v === null || ["string", "number", "boolean"].indexOf(typeof v) !== -1) slim[k] = v;
+        });
+        if (Object.keys(slim).length) found.push(slim);
+        return;
+      }
+      Object.keys(node).forEach(function (k) { walk(node[k], depth + 1); });
+    })(data, 0);
+    const summary = found.length
+      ? found.map(function (f) { return JSON.stringify(f); }).join("\n").slice(0, 500)
+      : "任务列表里没找到带「广告」的任务，顶层字段：" + Object.keys(data).join(",") + "，data 字段：" + (data.data ? Object.keys(data.data).join(",") : "无");
+    const old = $persistentStore.read("jiemao_task_probe");
+    if (old !== summary) {
+      $persistentStore.write(summary, "jiemao_task_probe");
+      notify("街猫任务探针", summary);
+    }
+  } catch (e) {}
+  $done({});
+}
+
+if (MODE === "probe") {
+  probeResponse();
+} else if (MODE === "capture" || (typeof $request !== "undefined" && $request && $request.url)) {
   capture();
 } else {
   signIn();
