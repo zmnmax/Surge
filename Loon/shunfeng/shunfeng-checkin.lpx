@@ -2,6 +2,7 @@
 #!desc=微信小程序「顺丰速运+」每日自动签到（双通道）+ 积分任务，能自动做的任务全做。抓到凭证后可在插件参数里关掉「开启获取凭证」。须开启 Loon 脚本与 MitM 并信任 Loon 证书，凭证只保存在本机，只发送给 sf-express.com。
 #!author=zmnmax
 #!homepage=https://github.com/zmnmax/Surge
+#!icon=https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png
 #!source=b7badeae567fae5fc09e0519e657569245742d2d5d3a274274b438a391dd2421
 #!system=iOS
 #!loon_version=3.5.1(983)
@@ -16,8 +17,8 @@ tryAll = switch,false,type=boolean,tag=尝试全部任务,desc=开启后连需�
 timeout = input,180,type=number,tag=超时时间,desc=签到脚本最长运行秒数，默认 180（任务多时需要）。
 
 [Script]
-request if ${url} ~= /^https:\/\/(mcs-mimp-web|ucmp)\.sf-express\.com\// then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js", {${doTasks}, ${tryAll}}) with enable=${captureEnabled}, timeout=10, tag="顺丰获取凭证"
-cron ${cronExpression} then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js", {${doTasks}, ${tryAll}}) with timeout=${timeout}, tag="顺丰每日签到"
+request if ${url} ~= /^https:\/\/(mcs-mimp-web|ucmp)\.sf-express\.com\// then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js", {${doTasks}, ${tryAll}}) with enable=${captureEnabled}, timeout=10, tag="顺丰获取凭证", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
+cron ${cronExpression} then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js", {${doTasks}, ${tryAll}}) with timeout=${timeout}, tag="顺丰每日签到", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
 
 [MITM]
 hostname = mcs-mimp-web.sf-express.com, ucmp.sf-express.com
