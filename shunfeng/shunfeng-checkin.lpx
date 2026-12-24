@@ -1,0 +1,23 @@
+#!name=顺丰签到
+#!desc=微信小程序「顺丰速运+」每日自动签到（双通道）+ 积分任务，能自动做的任务全做。抓到凭证后可在插件参数里关掉「开启获取凭证」。须开启 Loon 脚本与 MitM 并信任 Loon 证书，凭证只保存在本机，只发送给 sf-express.com。
+#!author=zmnmax
+#!homepage=https://github.com/zmnmax/Surge
+#!source=10ea5301b0d3bdce3f66f11fdbc4775741c0f5e18c2e91a7fef661958559a3d5
+#!system=iOS
+#!loon_version=3.5.1(983)
+#!date=2026-12-24
+#!tag=签到
+
+[Argument]
+captureEnabled = switch,true,type=boolean,tag=开启获取凭证,desc=开启后打开微信小程序「顺丰速运+」进「我的 → 积分」时自动保存凭证，收到「顺丰获取凭证」通知后可关掉。凭证失效时重新打开再进一次积分页。
+cronExpression = input,"10 8 * * *",type=string,tag=签到时间,desc=五段 Cron「分钟 小时 * * *」，如 10 8 * * * 是每天 08:10，30 7 * * * 是每天 07:30。按设备时区。
+doTasks = switch,true,type=boolean,tag=做积分任务,desc=开启后签到后把能自动完成的积分任务全做掉（浏览/签到类），需真实寄件、下单、消耗积分的任务默认跳过。关掉则只签到。
+tryAll = switch,false,type=boolean,tag=尝试全部任务,desc=开启后连需真实操作的任务也逐个尝试上报领分，服务端拒绝未真实完成的，不会扣分。
+timeout = input,180,type=number,tag=超时时间,desc=签到脚本最长运行秒数，默认 180（任务多时需要）。
+
+[Script]
+request if ${url} ~= /^https:\/\/(mcs-mimp-web|ucmp)\.sf-express\.com\// then script("https://raw.githubusercontent.com/zmnmax/Surge/main/shunfeng/shunfeng-checkin-loon.js", {${doTasks}, ${tryAll}}) with enable=${captureEnabled}, timeout=10, tag="顺丰获取凭证"
+cron ${cronExpression} then script("https://raw.githubusercontent.com/zmnmax/Surge/main/shunfeng/shunfeng-checkin-loon.js", {${doTasks}, ${tryAll}}) with timeout=${timeout}, tag="顺丰每日签到"
+
+[MITM]
+hostname = mcs-mimp-web.sf-express.com, ucmp.sf-express.com

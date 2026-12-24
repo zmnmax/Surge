@@ -25,3 +25,15 @@ https://raw.githubusercontent.com/zmnmax/Surge/main/shunfeng/shunfeng-checkin.sg
 凭证只保存在手机 Surge 本地，只发送给顺丰自己的域名 `sf-express.com`，不上传任何服务器。
 
 接口与任务策略参考社区青龙脚本 [yang7758258/ohhh_QL-Script](https://github.com/yang7758258/ohhh_QL-Script) 的 `sf_qinglong.js`（作者 Mist）。
+
+### 顺丰签到（Loon 版）
+
+同上功能的 Loon 插件版，要求 Loon 3.5.1 (983) 或更新。参数在插件详情里改：「开启获取凭证」是开关（默认开，抓到后可关），签到时间、做积分任务、尝试全部任务、超时时间与 Surge 版一致。
+
+安装：在 Loon「插件」页从 URL 添加
+
+```
+https://raw.githubusercontent.com/zmnmax/Surge/main/shunfeng/shunfeng-checkin.lpx
+```
+
+使用前需开启 Loon 的脚本与 MitM，并安装信任 Loon 证书。启用后打开微信小程序「顺丰速运+」进「我的 → 积分」停几秒抓凭证，收到「顺丰获取凭证」通知即可；也可以在 Loon 脚本列表手动运行「顺丰每日签到」测试。凭证与 Surge 版不互通，在 Loon 里需重新抓一次，只保存在手机 Loon 本地。
