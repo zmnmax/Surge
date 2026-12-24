@@ -1,0 +1,11 @@
+#!name=街猫签到
+#!desc=街猫 App 每日自动签到：打开 App 自动保存凭据，每天 8:10 签到领爱心币。需开启脚本、重写与 MITM 并信任 Surge 证书。凭据只保存在本机。
+#!system=ios
+#!author=zmnmax
+
+[Script]
+街猫凭据抓取 = type=http-request,pattern=^https:\/\/miaowa\.hellobike\.com\/api\/,requires-body=true,max-size=65536,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/jiemao/jiemao-checkin.js,timeout=10
+街猫每日签到 = type=cron,cronexp="10 8 * * *",script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/jiemao/jiemao-checkin.js,timeout=30,wake-system=true
+
+[MITM]
+hostname = %APPEND% miaowa.hellobike.com
