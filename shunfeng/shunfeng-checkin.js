@@ -89,10 +89,11 @@ function capture() {
     const after = JSON.stringify(cred);
     if (after !== before && (cred.sessionId || cred.JSESSIONID || cred.suuid)) {
       $persistentStore.write(after, STORE_KEY);
-      const got = [];
-      if (cred.sessionId || cred.JSESSIONID) got.push("签到凭证");
-      if (cred.suuid) got.push("积分凭证");
-      notify("顺丰获取凭证", "已保存" + got.join("和") + "。可以把模块参数「开启获取凭证」改成 # 关掉抓取，签到照常。");
+      // 只在签到凭证（sessionId）新抓到时通知一次；suuid 静默保存，避免分两次提醒
+      const hadSession = /sessionId|JSESSIONID/.test(before);
+      if (!hadSession && (cred.sessionId || cred.JSESSIONID)) {
+        notify("顺丰获取凭证", "凭证已抓齐。可以把模块参数「开启获取凭证」改成 # 关掉抓取，签到照常。");
+      }
     }
   } catch (e) {}
   $done({});
