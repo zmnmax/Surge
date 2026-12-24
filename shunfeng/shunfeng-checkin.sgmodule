@@ -1,0 +1,15 @@
+#!name=顺丰签到
+#!desc=微信小程序「顺丰速运+」每日自动签到（双通道）+ 积分任务，能自动做的任务全做。参数在模块设置里改：抓到凭证后可把「开启获取凭证」改 # 关掉抓取。
+#!author=zmnmax
+#!category=签到
+#!version=v1.0.0
+#!system=ios
+#!arguments=开启获取凭证:"顺丰",签到时间:"10 8 * * *",做积分任务:true,尝试全部任务:false,超时时间:180
+#!arguments-desc=【开启获取凭证】: ["顺丰","#"]\n填「顺丰」：打开微信小程序「顺丰速运+」进「我的 → 积分」时自动保存凭证，收到「已保存签到凭证」通知后可改 #。\n填 #：抓取脚本整行关闭，不抓取，已保存的凭证不删除，签到照常。\n签到提示凭证失效时，改回「顺丰」进一次小程序积分页重新抓。\n\n【签到时间】\n五段 Cron「分钟 小时 * * *」，如 10 8 * * * 是每天 08:10，30 7 * * * 是每天 07:30。按设备时区。\n\n【做积分任务】: ["true","false"]\ntrue：签到后把能自动完成的积分任务全做掉（浏览/签到类），需真实寄件、下单、消耗积分的任务默认跳过。\nfalse：只签到，不做任务。\n\n【尝试全部任务】: ["true","false"]\ntrue：连需真实操作的任务也逐个尝试上报领分，服务端拒绝未真实完成的，不会扣分。\nfalse：跳过已知需真实操作的任务（默认）。\n\n【超时时间】\n脚本最长运行秒数，默认 180（任务多时需要）。\n\n须开启 Surge 脚本、重写与 MITM 并信任 Surge 证书。凭证只保存在本机，只发送给 sf-express.com。
+
+[Script]
+顺丰每日签到 = type=cron,cronexp="{{{签到时间}}}",wake-system=true,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/shunfeng/shunfeng-checkin.js,timeout={{{超时时间}}},script-update-interval=86400,argument="cron|{{{开启获取凭证}}}|{{{做积分任务}}}|{{{尝试全部任务}}}"
+{{{开启获取凭证}}}获取凭证 = type=http-request,pattern=^https:\/\/(mcs-mimp-web|ucmp)\.sf-express\.com\/,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/shunfeng/shunfeng-checkin.js,timeout=10,script-update-interval=86400,argument="capture|{{{开启获取凭证}}}|{{{做积分任务}}}|{{{尝试全部任务}}}"
+
+[MITM]
+hostname = %APPEND% mcs-mimp-web.sf-express.com, ucmp.sf-express.com
