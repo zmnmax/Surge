@@ -2,9 +2,9 @@
 // 一个模块三件事，参数在模块设置里改：
 // 1. 获取 Token：打开街猫 App 时从 miaowa.hellobike.com 明文请求保存 ticket/token，可关。
 // 2. 每日签到：按自填 Cron 时间调用 pet.user.app.my.signIn。
-// 3. 看广告赚币：首次需在 App 里真看完一条广告，脚本抓到广告完成接口后，
-//    每天签到后自动重放完成（上限 12 条）。接口若带一次性广告会话参数，重放可能失败，
-//    失败会在通知里说明，届时再真看一条重新抓。
+// 3. 看广告赚币：实测为穿山甲服务器回调哈啰服务器发币（任务 taskId=25，进度服务器记），
+//    手机端没有完成/领奖请求可重放，无法自动；开关默认关，打开只会在签到通知里提醒手动看。
+//    若将来 App 改成手机端领奖，抓取逻辑仍保留。
 // 凭据只保存在 Surge 本地 persistentStore，只发送给 miaowa.hellobike.com。
 // 签到接口参考社区青龙脚本 msls17/mls 的 jm.sh。
 
@@ -39,13 +39,6 @@ function capture() {
     // 按段匹配，避免 facade 里的 "ad" 误报
     const isTaskAction = action.split(".").some(function (seg) { return /(task|ad|coin|reward)/i.test(seg) && seg !== "facade"; });
     if (action && isTaskAction && action !== "pet.user.app.my.signIn") {
-      let seen = [];
-      try { seen = JSON.parse($persistentStore.read(SEEN_ACTIONS_KEY) || "[]"); } catch (e) {}
-      if (seen.indexOf(action) === -1) {
-        seen.push(action);
-        $persistentStore.write(JSON.stringify(seen.slice(-50)), SEEN_ACTIONS_KEY);
-        notify("街猫发现任务接口", action);
-      }
       if (OPT.adTask && isAdClaimAction(action)) {
         const old = $persistentStore.read(AD_TEMPLATE_KEY);
         const next = JSON.stringify({ url: $request.url, body: data });
@@ -94,7 +87,7 @@ function runAdTask(credential, done) {
   if (!OPT.adTask) { done(""); return; }
   const raw = $persistentStore.read(AD_TEMPLATE_KEY);
   if (!raw) {
-    done("看广告赚币还没抓到接口：保持「开启获取Token」为 true，在街猫 App「赚币集市」里真看完一条广告，抓到后以后自动完成。");
+    done("看广告赚币是服务器回调发币，手机端无接口可自动完成，需在 App 里手动看；不想看这条提醒就把「开启看广告赚币」改 false。");
     return;
   }
   let tpl;
@@ -179,47 +172,7 @@ function signIn() {
   });
 }
 
-// 任务列表响应探针：广告奖励若是服务器回调，手机端只能从任务列表里找可领奖的任务
-function probeResponse() {
-  try {
-    const url = ($request && $request.url) || "";
-    if (url.indexOf("getTaskEntranceList") === -1) { $done({}); return; }
-    const data = JSON.parse(($response && $response.body) || "");
-    const found = [];
-    (function walk(node, depth) {
-      if (!node || depth > 6 || found.length >= 3) return;
-      if (Array.isArray(node)) { node.forEach(function (n) { walk(n, depth + 1); }); return; }
-      if (typeof node !== "object") return;
-      const name = [node.taskName, node.name, node.title, node.taskTitle, node.desc, node.subTitle, node.taskDesc]
-        .filter(function (v) { return typeof v === "string"; }).join(" ");
-      if (/广告/.test(name)) {
-        const slim = {};
-        Object.keys(node).forEach(function (k) {
-          if (/token|ticket|user|phone|mobile|icon|image|url|link/i.test(k)) return;
-          const v = node[k];
-          if (v === null || ["number", "boolean"].indexOf(typeof v) !== -1) slim[k] = v;
-          else if (typeof v === "string") slim[k] = v.length > 40 ? v.slice(0, 40) + "…" : v;
-        });
-        if (Object.keys(slim).length) found.push(slim);
-        return;
-      }
-      Object.keys(node).forEach(function (k) { walk(node[k], depth + 1); });
-    })(data, 0);
-    const summary = found.length
-      ? found.map(function (f) { return JSON.stringify(f); }).join("\n").slice(0, 500)
-      : "任务列表里没找到带「广告」的任务，顶层字段：" + Object.keys(data).join(",") + "，data 字段：" + (data.data ? Object.keys(data.data).join(",") : "无");
-    const old = $persistentStore.read("jiemao_task_probe");
-    if (old !== summary) {
-      $persistentStore.write(summary, "jiemao_task_probe");
-      notify("街猫任务探针", summary);
-    }
-  } catch (e) {}
-  $done({});
-}
-
-if (MODE === "probe") {
-  probeResponse();
-} else if (MODE === "capture" || (typeof $request !== "undefined" && $request && $request.url)) {
+if (MODE === "capture" || (typeof $request !== "undefined" && $request && $request.url)) {
   capture();
 } else {
   signIn();

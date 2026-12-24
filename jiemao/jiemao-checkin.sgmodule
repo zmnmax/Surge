@@ -1,16 +1,15 @@
 #!name=街猫签到
-#!desc=街猫 App 每日自动签到领爱心币，支持自动获取 Token、自定义签到时间、看广告赚币。参数在模块设置里改：抓到 Token 后可把「开启获取Token」改 false。
+#!desc=街猫 App 每日自动签到领爱心币，支持自动获取 Token、自定义签到时间。参数在模块设置里改：抓到 Token 后可把「开启获取Token」改 false。
 #!author=zmnmax
 #!category=签到
-#!version=v2.0.3
+#!version=v2.1.0
 #!system=ios
-#!arguments=开启获取Token:true,签到时间:10 8 * * *,开启看广告赚币:true,广告次数:12
-#!arguments-desc=【开启获取Token】\ntrue：打开街猫 App 时自动保存 ticket/token，收到「Token 已保存」通知后可改 false。\nfalse：不抓取，已保存的 Token 不删除，签到照常。\n签到提示登录失效时，改回 true 进一次 App 重新抓。\n\n【签到时间】\n五段 Cron「分钟 小时 * * *」，如 10 8 * * * 是每天 08:10，30 7 * * * 是每天 07:30。按设备时区。\n\n【开启看广告赚币】\ntrue：签到后自动做看广告赚币任务（每天上限 12 条，每条 +1 爱心币）。\n首次使用需先在街猫 App「赚币集市」里真看完一条广告，让脚本抓到广告完成接口，之后每天自动完成；没抓到接口时签到通知会提醒。\nfalse：只签到，不做广告任务。\n\n【广告次数】\n每天自动看广告的条数，1–12，默认 12（拉满）。\n\n须开启 Surge 脚本、重写与 MITM 并信任 Surge 证书。Token 只保存在本机，只发送给 miaowa.hellobike.com。
+#!arguments=开启获取Token:true,签到时间:10 8 * * *,开启看广告赚币:false,广告次数:12
+#!arguments-desc=【开启获取Token】\ntrue：打开街猫 App 时自动保存 ticket/token，收到「Token 已保存」通知后可改 false。\nfalse：不抓取，已保存的 Token 不删除，签到照常。\n签到提示登录失效时，改回 true 进一次 App 重新抓。\n\n【签到时间】\n五段 Cron「分钟 小时 * * *」，如 10 8 * * * 是每天 08:10，30 7 * * * 是每天 07:30。按设备时区。\n\n【开启看广告赚币】\n实测广告币由广告服务器回调哈啰服务器直接发，手机端没有接口可自动完成，只能手动看。\ntrue：签到通知里附带手动看广告提醒。\nfalse：只签到（默认）。\n\n【广告次数】\n预留参数，当前不生效。\n\n须开启 Surge 脚本、重写与 MITM 并信任 Surge 证书。Token 只保存在本机，只发送给 miaowa.hellobike.com。
 
 [Script]
 街猫每日签到 = type=cron,cronexp="{{{签到时间}}}",wake-system=true,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/jiemao/jiemao-checkin.js,timeout=120,script-update-interval=86400,argument="cron|{{{开启获取Token}}}|{{{开启看广告赚币}}}|{{{广告次数}}}"
 街猫获取Token = type=http-request,pattern=^https:\/\/miaowa\.hellobike\.com\/api\/,requires-body=true,max-size=65536,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/jiemao/jiemao-checkin.js,timeout=10,script-update-interval=86400,argument="capture|{{{开启获取Token}}}|{{{开启看广告赚币}}}|{{{广告次数}}}"
-街猫任务探针 = type=http-response,pattern=^https:\/\/miaowa\.hellobike\.com\/api\/pet\.user\.facade\.getTaskEntranceList,requires-body=true,max-size=262144,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/jiemao/jiemao-checkin.js,timeout=10,script-update-interval=86400,argument="probe|{{{开启获取Token}}}|{{{开启看广告赚币}}}|{{{广告次数}}}"
 
 [MITM]
 hostname = %APPEND% miaowa.hellobike.com
