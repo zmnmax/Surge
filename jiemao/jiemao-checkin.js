@@ -190,9 +190,9 @@ function probeResponse() {
       if (!node || depth > 6 || found.length >= 3) return;
       if (Array.isArray(node)) { node.forEach(function (n) { walk(n, depth + 1); }); return; }
       if (typeof node !== "object") return;
-      const text = JSON.stringify(node);
-      const name = node.taskName || node.name || node.title || node.taskTitle || "";
-      if (/广告/.test(name) || /广告/.test(text.slice(0, 200))) {
+      const name = [node.taskName, node.name, node.title, node.taskTitle, node.desc, node.subTitle, node.taskDesc]
+        .filter(function (v) { return typeof v === "string"; }).join(" ");
+      if (/广告/.test(name)) {
         const slim = {};
         Object.keys(node).forEach(function (k) {
           if (/token|ticket|user|phone|mobile/i.test(k)) return;
