@@ -195,9 +195,10 @@ function probeResponse() {
       if (/广告/.test(name)) {
         const slim = {};
         Object.keys(node).forEach(function (k) {
-          if (/token|ticket|user|phone|mobile/i.test(k)) return;
+          if (/token|ticket|user|phone|mobile|icon|image|url|link/i.test(k)) return;
           const v = node[k];
-          if (v === null || ["string", "number", "boolean"].indexOf(typeof v) !== -1) slim[k] = v;
+          if (v === null || ["number", "boolean"].indexOf(typeof v) !== -1) slim[k] = v;
+          else if (typeof v === "string") slim[k] = v.length > 40 ? v.slice(0, 40) + "…" : v;
         });
         if (Object.keys(slim).length) found.push(slim);
         return;
