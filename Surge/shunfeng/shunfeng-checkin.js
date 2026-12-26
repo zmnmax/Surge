@@ -86,14 +86,19 @@ function capture() {
     if (lower["suuid"]) cred.suuid = lower["suuid"];
     if (lower["deviceid"]) cred.deviceid = lower["deviceid"];
 
+    const oldSession = JSON.parse(before || "{}").sessionId || JSON.parse(before || "{}").JSESSIONID || "";
+    const newSession = cred.sessionId || cred.JSESSIONID || "";
+    if (newSession && newSession !== oldSession) {
+      // sessionId 变化（首次抓到或过期后重新抓到）时通知，10 分钟内只通知一次防刷屏
+      const now = Date.now();
+      if (!cred._notifiedAt || now - cred._notifiedAt > 10 * 60 * 1000) {
+        cred._notifiedAt = now;
+        notify("顺丰获取凭证", oldSession ? "凭证已更新，签到和保活会用新凭证。" : "凭证已抓齐。可以把模块参数「开启获取凭证」改成 # 关掉抓取，签到照常。");
+      }
+    }
     const after = JSON.stringify(cred);
     if (after !== before && (cred.sessionId || cred.JSESSIONID || cred.suuid)) {
       $persistentStore.write(after, STORE_KEY);
-      // 只在签到凭证（sessionId）新抓到时通知一次；suuid 静默保存，避免分两次提醒
-      const hadSession = /sessionId|JSESSIONID/.test(before);
-      if (!hadSession && (cred.sessionId || cred.JSESSIONID)) {
-        notify("顺丰获取凭证", "凭证已抓齐。可以把模块参数「开启获取凭证」改成 # 关掉抓取，签到照常。");
-      }
     }
   } catch (e) {}
   $done({});
