@@ -18,10 +18,10 @@ const DEVICE_ID = "4fb7848b-4464-b178";
 const WX_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.49 NetType/WIFI Language/zh_CN miniProgram/wxd4185d00bf7e08ac";
 
 // Loon 插件参数以对象传入：$argument = { doTasks: true, tryAll: false }
-// 运行模式靠 $request 区分：抓取脚本由请求触发（有 $request），
-// 定时/手动运行签到没有 $request。
+// 保活脚本传字符串 "keepalive"。抓取脚本由请求触发（有 $request）。
 const ARGS = (typeof $argument !== "undefined" && $argument && typeof $argument === "object") ? $argument : {};
-const MODE = (typeof $request !== "undefined" && $request && $request.url) ? "capture" : "cron";
+const MODE = (typeof $request !== "undefined" && $request && $request.url) ? "capture"
+  : (typeof $argument !== "undefined" && $argument === "keepalive") ? "keepalive" : "cron";
 const OPT = {
   doTasks: ARGS.doTasks !== false,
   tryAll: ARGS.tryAll === true,
@@ -89,14 +89,19 @@ function capture() {
     if (lower["suuid"]) cred.suuid = lower["suuid"];
     if (lower["deviceid"]) cred.deviceid = lower["deviceid"];
 
+    const oldSession = JSON.parse(before || "{}").sessionId || JSON.parse(before || "{}").JSESSIONID || "";
+    const newSession = cred.sessionId || cred.JSESSIONID || "";
+    if (newSession && newSession !== oldSession) {
+      // sessionId 变化（首次抓到或过期后重新抓到）时通知，10 分钟内只通知一次防刷屏
+      const now = Date.now();
+      if (!cred._notifiedAt || now - cred._notifiedAt > 10 * 60 * 1000) {
+        cred._notifiedAt = now;
+        notify("顺丰获取凭证", oldSession ? "凭证已更新，签到和保活会用新凭证。" : "凭证已抓齐。可以把插件参数「开启获取凭证」关掉，签到照常。");
+      }
+    }
     const after = JSON.stringify(cred);
     if (after !== before && (cred.sessionId || cred.JSESSIONID || cred.suuid)) {
       $persistentStore.write(after, STORE_KEY);
-      // 只在签到凭证（sessionId）新抓到时通知一次；suuid 静默保存，避免分两次提醒
-      const hadSession = /sessionId|JSESSIONID/.test(before);
-      if (!hadSession && (cred.sessionId || cred.JSESSIONID)) {
-        notify("顺丰获取凭证", "凭证已抓齐。可以把插件参数「开启获取凭证」关掉，签到照常。");
-      }
     }
   } catch (e) {}
   $done({});
@@ -288,8 +293,22 @@ async function main() {
   $done();
 }
 
+// ---------- 凭证保活 ----------
+// sessionId 是滑动过期：长时间不活动就失效。每小时探活一次 ifLogin 续期，
+// 静默运行不通知；探活失败也不通知（等每日签到时统一报失效，避免刷屏）。
+async function keepalive() {
+  let cred = {};
+  try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
+  if (cred.sessionId || cred.JSESSIONID) {
+    try { await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {}); } catch (e) {}
+  }
+  $done();
+}
+
 if (MODE === "capture") {
   capture();
+} else if (MODE === "keepalive") {
+  keepalive();
 } else {
   main();
 }
