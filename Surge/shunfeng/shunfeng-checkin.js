@@ -285,8 +285,22 @@ async function main() {
   $done({});
 }
 
+// ---------- 凭证保活 ----------
+// sessionId 是滑动过期：长时间不活动就失效。每小时探活一次 ifLogin 续期，
+// 静默运行不通知；探活失败也不通知（等每日签到时统一报失效，避免刷屏）。
+async function keepalive() {
+  let cred = {};
+  try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
+  if (cred.sessionId || cred.JSESSIONID) {
+    try { await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {}); } catch (e) {}
+  }
+  $done({});
+}
+
 if (MODE === "capture") {
   capture();
+} else if (MODE === "keepalive") {
+  keepalive();
 } else {
   main();
 }
