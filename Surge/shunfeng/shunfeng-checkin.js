@@ -299,8 +299,7 @@ async function main() {
 // ---------- 凭证保活 ----------
 // sessionId 是滑动过期：长时间不活动就失效。每小时探活续期：ifLogin + 一个
 // 业务接口（getTodaySign）双保险，纯探活可能不刷新服务端活跃时间。
-// 成功静默；确认失效时通知一次（每天最多一次），让你当天就能重抓，
-// 不用等第二天签到失败才知道。网络错误不通知，下个小时重试。
+// 全程静默不通知：失效基本发生在夜里，通知也没用，等早上签到结果统一报。
 async function keepalive() {
   let cred = {};
   try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
@@ -308,14 +307,7 @@ async function keepalive() {
     try {
       const probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
       const expired = isExpired(probe) || (probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus !== 1);
-      if (expired) {
-        const today = new Date().toDateString();
-        if (cred._expireNotifiedDay !== today) {
-          cred._expireNotifiedDay = today;
-          $persistentStore.write(JSON.stringify(cred), STORE_KEY);
-          notify("顺丰凭证已失效", "打开顺丰小程序进「我的 → 积分」重新抓一次，签到和保活会自动恢复。");
-        }
-      } else if (!probe.error) {
+      if (!expired && !probe.error) {
         await mcsPost(cred, "memberNonactivity~integralSignV2Service", "getTodaySign", {});
         cred._lastKeepalive = Date.now();
         $persistentStore.write(JSON.stringify(cred), STORE_KEY);
