@@ -332,41 +332,8 @@ async function main() {
   $done({});
 }
 
-// ---------- 凭证保活 ----------
-// sessionId 是滑动过期：长时间不活动就失效。每小时探活续期：ifLogin + 一个
-// 业务接口（getTodaySign）双保险，纯探活可能不刷新服务端活跃时间。
-// 全程静默不通知：失效基本发生在夜里，通知也没用，等早上签到结果统一报。
-async function keepalive() {
-  log("保活探活开始");
-  let cred = {};
-  try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
-  if (cred.sessionId || cred.JSESSIONID) {
-    try {
-      const probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
-      const expired = isExpired(probe) || (probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus !== 1);
-      if (expired) {
-        log("凭证已失效，尝试用登录链接换新 session");
-        if (await refreshSession(cred)) {
-          const p2 = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
-          log(isExpired(p2) ? "换新后仍失效，需进小程序积分页重抓" : "换新 session 成功，保活恢复");
-        } else log("没有登录链接或换新失败，需进小程序积分页重抓");
-      }
-      else if (probe.error) log("保活失败：网络错误 " + probe.error);
-      if (!expired && !probe.error) {
-        await mcsPost(cred, "memberNonactivity~integralSignV2Service", "getTodaySign", {});
-        cred._lastKeepalive = Date.now();
-        log("保活成功，凭证有效");
-        $persistentStore.write(JSON.stringify(cred), STORE_KEY);
-      }
-    } catch (e) {}
-  }
-  $done({});
-}
-
 if (MODE === "capture") {
   capture();
-} else if (MODE === "keepalive") {
-  keepalive();
 } else {
   main();
 }
