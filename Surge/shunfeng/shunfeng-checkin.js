@@ -265,6 +265,7 @@ async function main() {
 
   const lines = [];
   try {
+    if (cred.loginUrl) await refreshSession(cred);
     let probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
     if (probe.error) { await sleep(5000); probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {}); }
     if (probe.error) {
