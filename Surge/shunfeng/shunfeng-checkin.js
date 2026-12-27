@@ -90,7 +90,7 @@ function capture() {
     });
     if (lower["suuid"]) cred.suuid = lower["suuid"];
     const reqUrl = $request.url || "";
-    if (reqUrl.indexOf("shareGiftReceiveRedirect") !== -1 && cred.loginUrl !== reqUrl) { cred.loginUrl = reqUrl; log("已保存长效登录链接"); }
+    if (reqUrl.indexOf("shareGiftReceiveRedirect") !== -1 && cred.loginUrl !== reqUrl) { cred.loginUrl = reqUrl; notify("顺丰获取凭证", "长效登录链接已保存，之后签到自动换新凭证，不用再重抓。"); }
     if (lower["deviceid"]) cred.deviceid = lower["deviceid"];
 
     const oldSession = JSON.parse(before || "{}").sessionId || JSON.parse(before || "{}").JSESSIONID || "";
@@ -100,7 +100,7 @@ function capture() {
       const now = Date.now();
       if (!cred._notifiedAt || now - cred._notifiedAt > 10 * 60 * 1000) {
         cred._notifiedAt = now;
-        notify("顺丰获取凭证", oldSession ? "凭证已更新，签到会用新凭证。" : "凭证已抓齐。可以把模块参数「开启获取凭证」改成 # 关掉抓取，签到照常。");
+        notify("顺丰获取凭证", oldSession ? "凭证已更新。" : "凭证已抓齐，可把「开启获取凭证」改 # 关闭抓取。");
       }
     }
     const after = JSON.stringify(cred);
@@ -258,7 +258,7 @@ async function main() {
   let cred = {};
   try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
   if (!cred.sessionId && !cred.JSESSIONID && !cred.loginUrl) {
-    notify("顺丰签到失败", "还没抓到凭证：模块参数「开启获取凭证」保持「顺丰」，打开微信小程序「顺丰速运+」进「我的 → 积分」停几秒，收到「已保存签到凭证」后再试。");
+    notify("顺丰签到失败", "还没抓到凭证：进顺丰小程序「我的 → 积分」停几秒再试。");
     $done({});
     return;
   }
@@ -269,7 +269,7 @@ async function main() {
     let probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
     if (probe.error) { await sleep(5000); probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {}); }
     if (probe.error) {
-      notify("顺丰签到失败", "网络请求失败（" + probe.error + "），不是凭证问题，稍后手动运行脚本重试。");
+      notify("顺丰签到失败", "网络失败（" + probe.error + "），稍后手动运行重试。");
       $done({});
       return;
     }
@@ -279,7 +279,7 @@ async function main() {
       }
     }
     if (isExpired(probe) || !(probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus === 1)) {
-      notify("顺丰签到失败", "凭证已失效：把「开启获取凭证」改回「顺丰」，打开顺丰小程序进「我的 → 积分」重新抓一次。");
+      notify("顺丰签到失败", "凭证已失效：进顺丰小程序「我的 → 积分」重新抓一次。");
       $done({});
       return;
     }
