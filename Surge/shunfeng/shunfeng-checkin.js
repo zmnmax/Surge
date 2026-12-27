@@ -314,6 +314,8 @@ async function keepalive() {
     try {
       const probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
       const expired = isExpired(probe) || (probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus !== 1);
+      if (expired) log("保活失败：凭证已失效，需进小程序积分页重抓");
+      else if (probe.error) log("保活失败：网络错误 " + probe.error);
       if (!expired && !probe.error) {
         await mcsPost(cred, "memberNonactivity~integralSignV2Service", "getTodaySign", {});
         cred._lastKeepalive = Date.now();
