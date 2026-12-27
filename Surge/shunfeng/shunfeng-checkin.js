@@ -90,7 +90,7 @@ function capture() {
     });
     if (lower["suuid"]) cred.suuid = lower["suuid"];
     const reqUrl = $request.url || "";
-    if (reqUrl.indexOf("shareGiftReceiveRedirect") !== -1) cred.loginUrl = reqUrl;
+    if (reqUrl.indexOf("shareGiftReceiveRedirect") !== -1 && cred.loginUrl !== reqUrl) { cred.loginUrl = reqUrl; log("已保存长效登录链接"); }
     if (lower["deviceid"]) cred.deviceid = lower["deviceid"];
 
     const oldSession = JSON.parse(before || "{}").sessionId || JSON.parse(before || "{}").JSESSIONID || "";
@@ -100,7 +100,7 @@ function capture() {
       const now = Date.now();
       if (!cred._notifiedAt || now - cred._notifiedAt > 10 * 60 * 1000) {
         cred._notifiedAt = now;
-        notify("顺丰获取凭证", oldSession ? "凭证已更新，签到和保活会用新凭证。" : "凭证已抓齐。可以把模块参数「开启获取凭证」改成 # 关掉抓取，签到照常。");
+        notify("顺丰获取凭证", oldSession ? "凭证已更新，签到会用新凭证。" : "凭证已抓齐。可以把模块参数「开启获取凭证」改成 # 关掉抓取，签到照常。");
       }
     }
     const after = JSON.stringify(cred);
@@ -257,7 +257,7 @@ async function main() {
   log("每日签到开始");
   let cred = {};
   try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
-  if (!cred.sessionId && !cred.JSESSIONID) {
+  if (!cred.sessionId && !cred.JSESSIONID && !cred.loginUrl) {
     notify("顺丰签到失败", "还没抓到凭证：模块参数「开启获取凭证」保持「顺丰」，打开微信小程序「顺丰速运+」进「我的 → 积分」停几秒，收到「已保存签到凭证」后再试。");
     $done({});
     return;
