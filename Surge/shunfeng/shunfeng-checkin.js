@@ -106,7 +106,7 @@ function capture() {
 
 // ---------- MCS 引擎 ----------
 function mcsHeaders(cred) {
-  let cookie = "sessionId=" + (cred.sessionId || cred.JSESSIONID || "");
+  let cookie = "sessionId=" + (cred.sessionId || cred.JSESSIONID || "") + "; JSESSIONID=" + (cred.JSESSIONID || cred.sessionId || "");
   if (cred._login_user_id_) cookie += "; _login_user_id_=" + cred._login_user_id_;
   if (cred._login_mobile_) cookie += "; _login_mobile_=" + cred._login_mobile_;
   return {
@@ -235,7 +235,13 @@ async function main() {
 
   const lines = [];
   try {
-    const probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
+    let probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
+    if (probe.error) { await sleep(5000); probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {}); }
+    if (probe.error) {
+      notify("顺丰签到失败", "网络请求失败（" + probe.error + "），不是凭证问题，稍后手动运行脚本重试。");
+      $done({});
+      return;
+    }
     if (isExpired(probe) || !(probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus === 1)) {
       notify("顺丰签到失败", "凭证已失效：把「开启获取凭证」改回「顺丰」，打开顺丰小程序进「我的 → 积分」重新抓一次。");
       $done({});
@@ -291,13 +297,30 @@ async function main() {
 }
 
 // ---------- 凭证保活 ----------
-// sessionId 是滑动过期：长时间不活动就失效。每小时探活一次 ifLogin 续期，
-// 静默运行不通知；探活失败也不通知（等每日签到时统一报失效，避免刷屏）。
+// sessionId 是滑动过期：长时间不活动就失效。每小时探活续期：ifLogin + 一个
+// 业务接口（getTodaySign）双保险，纯探活可能不刷新服务端活跃时间。
+// 成功静默；确认失效时通知一次（每天最多一次），让你当天就能重抓，
+// 不用等第二天签到失败才知道。网络错误不通知，下个小时重试。
 async function keepalive() {
   let cred = {};
   try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
   if (cred.sessionId || cred.JSESSIONID) {
-    try { await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {}); } catch (e) {}
+    try {
+      const probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
+      const expired = isExpired(probe) || (probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus !== 1);
+      if (expired) {
+        const today = new Date().toDateString();
+        if (cred._expireNotifiedDay !== today) {
+          cred._expireNotifiedDay = today;
+          $persistentStore.write(JSON.stringify(cred), STORE_KEY);
+          notify("顺丰凭证已失效", "打开顺丰小程序进「我的 → 积分」重新抓一次，签到和保活会自动恢复。");
+        }
+      } else if (!probe.error) {
+        await mcsPost(cred, "memberNonactivity~integralSignV2Service", "getTodaySign", {});
+        cred._lastKeepalive = Date.now();
+        $persistentStore.write(JSON.stringify(cred), STORE_KEY);
+      }
+    } catch (e) {}
   }
   $done({});
 }
