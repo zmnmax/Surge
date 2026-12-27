@@ -238,7 +238,7 @@ function refreshSession(cred) {
       if (error || !response) return resolve(false);
       const sc = (response.headers && (response.headers["Set-Cookie"] || response.headers["set-cookie"])) || "";
       let got = false;
-      String(sc).split(/,(?=[^;]+?=)/).forEach(function (part) {
+      String(Array.isArray(sc) ? sc.join(", ") : sc).split(/,(?=[^;]+?=)/).forEach(function (part) {
         const m = part.match(/(sessionId|JSESSIONID|_login_mobile_|_login_user_id_)=([^;]+)/);
         if (m && m[2]) { cred[m[1]] = m[2].trim(); got = true; }
       });
