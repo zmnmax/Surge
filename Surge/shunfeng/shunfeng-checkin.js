@@ -36,7 +36,12 @@ const TASK_BLOCKLIST = {
   A431239561DC456289C3E7C1F421DA12: "需消耗 260 积分参与活动",
 };
 
+function log(msg) {
+  console.log("[顺丰签到] " + msg);
+}
+
 function notify(title, body) {
+  log(title + "：" + body.replace(/\n/g, "；"));
   $notification.post(title, "", body);
 }
 
@@ -225,6 +230,7 @@ async function queryPoint(cred) {
 
 // ---------- 主流程 ----------
 async function main() {
+  log("每日签到开始");
   let cred = {};
   try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
   if (!cred.sessionId && !cred.JSESSIONID) {
@@ -301,6 +307,7 @@ async function main() {
 // 业务接口（getTodaySign）双保险，纯探活可能不刷新服务端活跃时间。
 // 全程静默不通知：失效基本发生在夜里，通知也没用，等早上签到结果统一报。
 async function keepalive() {
+  log("保活探活开始");
   let cred = {};
   try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
   if (cred.sessionId || cred.JSESSIONID) {
@@ -310,6 +317,7 @@ async function keepalive() {
       if (!expired && !probe.error) {
         await mcsPost(cred, "memberNonactivity~integralSignV2Service", "getTodaySign", {});
         cred._lastKeepalive = Date.now();
+        log("保活成功，凭证有效");
         $persistentStore.write(JSON.stringify(cred), STORE_KEY);
       }
     } catch (e) {}
