@@ -1,27 +1,24 @@
 #!name=顺丰签到
-#!desc=微信小程序「顺丰速运+」每日自动签到（双通道）+ 积分任务，能自动做的任务全做。抓到凭证后可在插件参数里关掉「开启获取凭证」。须开启 Loon 脚本与 MitM 并信任 Loon 证书，凭证只保存在本机，只发送给 sf-express.com。
+#!desc=顺丰小程序每日签到 + 积分任务，凭证自动换新。须开脚本与 MitM 并信任证书。
 #!author=zmnmax
 #!homepage=https://github.com/zmnmax/Surge
 #!icon=https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png
 #!source=b7badeae567fae5fc09e0519e657569245742d2d5d3a274274b438a391dd2421
 #!system=iOS
 #!loon_version=3.5.1(983)
-#!date=2026-12-27
+#!date=2026-12-28
 #!tag=签到
 
 [Argument]
-captureEnabled = switch,true,type=boolean,tag=开启获取凭证,desc=开启后打开微信小程序「顺丰速运+」进「我的 → 积分」时自动保存凭证。建议保持开启，每次进小程序都会自动刷新凭证；凭证更新时会通知（10 分钟内只通知一次）。
-cronExpression = input,"10 8 * * *",type=string,tag=签到时间,desc=五段 Cron「分钟 小时 * * *」，如 10 8 * * * 是每天 08:10，30 7 * * * 是每天 07:30。按设备时区。
-doTasks = switch,true,type=boolean,tag=做积分任务,desc=开启后签到后把能自动完成的积分任务全做掉（浏览/签到类），需真实寄件、下单、消耗积分的任务默认跳过。关掉则只签到。
-tryAll = switch,false,type=boolean,tag=尝试全部任务,desc=开启后连需真实操作的任务也逐个尝试上报领分，服务端拒绝未真实完成的，不会扣分。
-keepaliveCron = input,"5 * * * *",type=string,tag=凭证保活时间,desc=顺丰凭证是滑动过期，长时间不活动会失效。默认每小时第 5 分钟静默探活一次续期，不发通知。五段 Cron，一般不用改。
-timeout = input,180,type=number,tag=超时时间,desc=签到脚本最长运行秒数，默认 180（任务多时需要）。
+captureEnabled = switch,true,type=boolean,tag=开启获取凭证,desc=开启后进顺丰小程序「我的 → 积分」自动保存凭证和长效登录链接，抓到后可关。
+cronExpression = input,"10 8 * * *",type=string,tag=签到时间,desc=五段 Cron，如 10 8 * * * 是 08:10。
+doTasks = switch,true,type=boolean,tag=做积分任务,desc=签到后做能自动完成的积分任务，需真实寄件/下单/消耗积分的跳过。
+tryAll = switch,false,type=boolean,tag=尝试全部任务,desc=连需真实操作的任务也尝试上报，服务端拒绝未真实完成的。
+timeout = input,180,type=number,tag=超时时间,desc=签到脚本最长运行秒数。
 
 [Script]
 request if ${url} ~= /^https:\/\/(mcs-mimp-web|ucmp)\.sf-express\.com\// then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js", {${doTasks}, ${tryAll}}) with enable=${captureEnabled}, timeout=10, tag="顺丰获取凭证", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
 cron ${cronExpression} then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js", {${doTasks}, ${tryAll}}) with timeout=${timeout}, tag="顺丰每日签到", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
-
-cron ${keepaliveCron} then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js", "keepalive") with timeout=30, tag="顺丰凭证保活", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
 
 [MITM]
 hostname = mcs-mimp-web.sf-express.com, ucmp.sf-express.com

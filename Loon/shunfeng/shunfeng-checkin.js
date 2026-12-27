@@ -9,7 +9,7 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Loon 本地 persistentStore，只发送给 sf-express.com 域名。
-// 与 Surge 版共用接口逻辑，区别只在参数读取与运行模式判断（见下）。
+// 与 Surge 版 v1.4.3 逻辑一致：抓长效登录链接，签到前自动换新 session，无保活。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const MCS_HOST = "https://mcs-mimp-web.sf-express.com";
@@ -18,10 +18,9 @@ const DEVICE_ID = "4fb7848b-4464-b178";
 const WX_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.49 NetType/WIFI Language/zh_CN miniProgram/wxd4185d00bf7e08ac";
 
 // Loon 插件参数以对象传入：$argument = { doTasks: true, tryAll: false }
-// 保活脚本传字符串 "keepalive"。抓取脚本由请求触发（有 $request）。
+// 抓取脚本由请求触发（有 $request），定时/手动签到没有 $request。
 const ARGS = (typeof $argument !== "undefined" && $argument && typeof $argument === "object") ? $argument : {};
-const MODE = (typeof $request !== "undefined" && $request && $request.url) ? "capture"
-  : (typeof $argument !== "undefined" && $argument === "keepalive") ? "keepalive" : "cron";
+const MODE = (typeof $request !== "undefined" && $request && $request.url) ? "capture" : "cron";
 const OPT = {
   doTasks: ARGS.doTasks !== false,
   tryAll: ARGS.tryAll === true,
@@ -39,7 +38,12 @@ const TASK_BLOCKLIST = {
   A431239561DC456289C3E7C1F421DA12: "需消耗 260 积分参与活动",
 };
 
+function log(msg) {
+  console.log("[顺丰签到] " + msg);
+}
+
 function notify(title, body) {
+  log(title + "：" + body.replace(/\n/g, "；"));
   $notification.post(title, "", body);
 }
 
@@ -87,6 +91,8 @@ function capture() {
       if (["sessionId", "JSESSIONID", "_login_mobile_", "_login_user_id_"].indexOf(k) !== -1 && v) cred[k] = v;
     });
     if (lower["suuid"]) cred.suuid = lower["suuid"];
+    const reqUrl = $request.url || "";
+    if (reqUrl.indexOf("shareGiftReceiveRedirect") !== -1 && cred.loginUrl !== reqUrl) { cred.loginUrl = reqUrl; notify("顺丰获取凭证", "长效登录链接已保存，之后签到自动换新凭证，不用再重抓。"); }
     if (lower["deviceid"]) cred.deviceid = lower["deviceid"];
 
     const oldSession = JSON.parse(before || "{}").sessionId || JSON.parse(before || "{}").JSESSIONID || "";
@@ -96,7 +102,7 @@ function capture() {
       const now = Date.now();
       if (!cred._notifiedAt || now - cred._notifiedAt > 10 * 60 * 1000) {
         cred._notifiedAt = now;
-        notify("顺丰获取凭证", oldSession ? "凭证已更新，签到和保活会用新凭证。" : "凭证已抓齐。可以把插件参数「开启获取凭证」关掉，签到照常。");
+        notify("顺丰获取凭证", oldSession ? "凭证已更新。" : "凭证已抓齐，可关掉插件参数「开启获取凭证」。");
       }
     }
     const after = JSON.stringify(cred);
@@ -226,27 +232,56 @@ async function queryPoint(cred) {
   return o.usablePoint != null ? o.usablePoint : o.point;
 }
 
+// 用长效登录链接（shareGiftReceiveRedirect，含 refresh_token）换新 session
+function refreshSession(cred) {
+  return new Promise(function (resolve) {
+    if (!cred.loginUrl) return resolve(false);
+    $httpClient.get({ url: cred.loginUrl, headers: { "User-Agent": WX_UA }, timeout: 15000, "auto-cookie": false }, function (error, response) {
+      if (error || !response) return resolve(false);
+      const sc = (response.headers && (response.headers["Set-Cookie"] || response.headers["set-cookie"])) || "";
+      let got = false;
+      String(Array.isArray(sc) ? sc.join(", ") : sc).split(/,(?=[^;]+?=)/).forEach(function (part) {
+        const m = part.match(/(sessionId|JSESSIONID|_login_mobile_|_login_user_id_)=([^;]+)/);
+        if (m && m[2]) { cred[m[1]] = m[2].trim(); got = true; }
+      });
+      if (got) {
+        cred._refreshedAt = Date.now();
+        $persistentStore.write(JSON.stringify(cred), STORE_KEY);
+        log("已用登录链接换新 session");
+      }
+      resolve(got);
+    });
+  });
+}
+
 // ---------- 主流程 ----------
 async function main() {
+  log("每日签到开始");
   let cred = {};
   try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
-  if (!cred.sessionId && !cred.JSESSIONID) {
-    notify("顺丰签到失败", "还没抓到凭证：插件参数「开启获取凭证」保持开启，打开微信小程序「顺丰速运+」进「我的 → 积分」停几秒，收到「顺丰获取凭证」通知后再试。");
+  if (!cred.sessionId && !cred.JSESSIONID && !cred.loginUrl) {
+    notify("顺丰签到失败", "还没抓到凭证：进顺丰小程序「我的 → 积分」停几秒再试。");
     $done();
     return;
   }
 
   const lines = [];
   try {
+    if (cred.loginUrl) await refreshSession(cred);
     let probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
     if (probe.error) { await sleep(5000); probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {}); }
     if (probe.error) {
-      notify("顺丰签到失败", "网络请求失败（" + probe.error + "），不是凭证问题，稍后手动运行脚本重试。");
+      notify("顺丰签到失败", "网络失败（" + probe.error + "），稍后手动运行重试。");
       $done();
       return;
     }
     if (isExpired(probe) || !(probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus === 1)) {
-      notify("顺丰签到失败", "凭证已失效：把插件参数「开启获取凭证」打开，打开顺丰小程序进「我的 → 积分」重新抓一次。");
+      if (await refreshSession(cred)) {
+        probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
+      }
+    }
+    if (isExpired(probe) || !(probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus === 1)) {
+      notify("顺丰签到失败", "凭证已失效：进顺丰小程序「我的 → 积分」重新抓一次。");
       $done();
       return;
     }
@@ -299,31 +334,8 @@ async function main() {
   $done();
 }
 
-// ---------- 凭证保活 ----------
-// sessionId 是滑动过期：长时间不活动就失效。每小时探活续期：ifLogin + 一个
-// 业务接口（getTodaySign）双保险，纯探活可能不刷新服务端活跃时间。
-// 全程静默不通知：失效基本发生在夜里，通知也没用，等早上签到结果统一报。
-async function keepalive() {
-  let cred = {};
-  try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
-  if (cred.sessionId || cred.JSESSIONID) {
-    try {
-      const probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
-      const expired = isExpired(probe) || (probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus !== 1);
-      if (!expired && !probe.error) {
-        await mcsPost(cred, "memberNonactivity~integralSignV2Service", "getTodaySign", {});
-        cred._lastKeepalive = Date.now();
-        $persistentStore.write(JSON.stringify(cred), STORE_KEY);
-      }
-    } catch (e) {}
-  }
-  $done();
-}
-
 if (MODE === "capture") {
   capture();
-} else if (MODE === "keepalive") {
-  keepalive();
 } else {
   main();
 }
