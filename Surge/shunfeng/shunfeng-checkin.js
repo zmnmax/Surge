@@ -89,6 +89,8 @@ function capture() {
       if (["sessionId", "JSESSIONID", "_login_mobile_", "_login_user_id_"].indexOf(k) !== -1 && v) cred[k] = v;
     });
     if (lower["suuid"]) cred.suuid = lower["suuid"];
+    const reqUrl = $request.url || "";
+    if (reqUrl.indexOf("shareGiftReceiveRedirect") !== -1) cred.loginUrl = reqUrl;
     if (lower["deviceid"]) cred.deviceid = lower["deviceid"];
 
     const oldSession = JSON.parse(before || "{}").sessionId || JSON.parse(before || "{}").JSESSIONID || "";
@@ -228,6 +230,28 @@ async function queryPoint(cred) {
   return o.usablePoint != null ? o.usablePoint : o.point;
 }
 
+// 用长效登录链接（shareGiftReceiveRedirect，含 refresh_token）换新 session
+function refreshSession(cred) {
+  return new Promise(function (resolve) {
+    if (!cred.loginUrl) return resolve(false);
+    $httpClient.get({ url: cred.loginUrl, headers: { "User-Agent": WX_UA } }, function (error, response) {
+      if (error || !response) return resolve(false);
+      const sc = (response.headers && (response.headers["Set-Cookie"] || response.headers["set-cookie"])) || "";
+      let got = false;
+      String(sc).split(/,(?=[^;]+?=)/).forEach(function (part) {
+        const m = part.match(/(sessionId|JSESSIONID|_login_mobile_|_login_user_id_)=([^;]+)/);
+        if (m && m[2]) { cred[m[1]] = m[2].trim(); got = true; }
+      });
+      if (got) {
+        cred._refreshedAt = Date.now();
+        $persistentStore.write(JSON.stringify(cred), STORE_KEY);
+        log("已用登录链接换新 session");
+      }
+      resolve(got);
+    });
+  });
+}
+
 // ---------- 主流程 ----------
 async function main() {
   log("每日签到开始");
@@ -247,6 +271,11 @@ async function main() {
       notify("顺丰签到失败", "网络请求失败（" + probe.error + "），不是凭证问题，稍后手动运行脚本重试。");
       $done({});
       return;
+    }
+    if (isExpired(probe) || !(probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus === 1)) {
+      if (await refreshSession(cred)) {
+        probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
+      }
     }
     if (isExpired(probe) || !(probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus === 1)) {
       notify("顺丰签到失败", "凭证已失效：把「开启获取凭证」改回「顺丰」，打开顺丰小程序进「我的 → 积分」重新抓一次。");
@@ -314,7 +343,13 @@ async function keepalive() {
     try {
       const probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
       const expired = isExpired(probe) || (probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus !== 1);
-      if (expired) log("保活失败：凭证已失效，需进小程序积分页重抓");
+      if (expired) {
+        log("凭证已失效，尝试用登录链接换新 session");
+        if (await refreshSession(cred)) {
+          const p2 = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
+          log(isExpired(p2) ? "换新后仍失效，需进小程序积分页重抓" : "换新 session 成功，保活恢复");
+        } else log("没有登录链接或换新失败，需进小程序积分页重抓");
+      }
       else if (probe.error) log("保活失败：网络错误 " + probe.error);
       if (!expired && !probe.error) {
         await mcsPost(cred, "memberNonactivity~integralSignV2Service", "getTodaySign", {});
