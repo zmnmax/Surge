@@ -9,7 +9,7 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Loon 本地 persistentStore，只发送给 sf-express.com 域名。
-// 与 Surge 版 v1.4.5 逻辑一致：抓 activityRedirect 作候选长效链接，签到时试换新、验证成功才转正，失败回退现有凭证，无保活。
+// 与 Surge 版 v1.4.6 逻辑一致：抓 activityRedirect 作候选长效链接，换新关自动跳转直接接新 session，验证成功才转正，失败回退现有凭证，无保活。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
@@ -269,9 +269,11 @@ async function queryPoint(cred) {
 function refreshSession(cred, url) {
   return new Promise(function (resolve) {
     if (!url) return resolve(false);
-    $httpClient.get({ url: url, headers: { "User-Agent": WX_UA }, timeout: 15000, "auto-cookie": false }, function (error, response) {
+    $httpClient.get({ url: url, headers: { "User-Agent": WX_UA }, timeout: 15000, "auto-redirect": false, "auto-cookie": false }, function (error, response) {
       if (error || !response) return resolve(false);
       const sc = (response.headers && (response.headers["Set-Cookie"] || response.headers["set-cookie"])) || "";
+      const scNames = String(Array.isArray(sc) ? sc.join(", ") : sc).split(/,(?=[^;]+?=)/).map(function (p) { const i = p.indexOf("="); return i > 0 ? p.slice(0, i).trim() : ""; }).filter(Boolean);
+      log("换新响应状态：" + response.status + "，Set-Cookie：" + (scNames.join(",") || "无"));
       let got = false;
       String(Array.isArray(sc) ? sc.join(", ") : sc).split(/,(?=[^;]+?=)/).forEach(function (part) {
         const m = part.match(/(sessionId|JSESSIONID|_login_mobile_|_login_user_id_)=([^;]+)/);

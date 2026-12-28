@@ -9,7 +9,7 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Surge 本地 persistentStore，只发送给 sf-express.com 域名。
-// v1.4.5：小程序不再发 shareGiftReceiveRedirect，改抓同族 activityRedirect 作候选长效链接，签到时试换新、验证成功才转正，失败回退现有凭证。
+// v1.4.6：换新请求关自动跳转/自动 Cookie，直接接跳转响应里的新 session（此前自动跟随跳转把 Set-Cookie 吞了）。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
@@ -54,7 +54,7 @@ function sleep(ms) {
 
 function post(url, headers, body) {
   return new Promise(function (resolve) {
-    $httpClient.post({ url: url, headers: headers, body: JSON.stringify(body || {}) }, function (error, response, data) {
+    $httpClient.post({ url: url, headers: headers, body: JSON.stringify(body || {}), "auto-cookie": false }, function (error, response, data) {
       let json = null;
       try { json = JSON.parse(data || ""); } catch (e) {}
       resolve({ error: error, status: response && response.status, json: json });
@@ -64,7 +64,7 @@ function post(url, headers, body) {
 
 function get(url, headers) {
   return new Promise(function (resolve) {
-    $httpClient.get({ url: url, headers: headers }, function (error, response, data) {
+    $httpClient.get({ url: url, headers: headers, "auto-cookie": false }, function (error, response, data) {
       let json = null;
       try { json = JSON.parse(data || ""); } catch (e) {}
       resolve({ error: error, status: response && response.status, json: json });
@@ -268,9 +268,11 @@ async function queryPoint(cred) {
 function refreshSession(cred, url) {
   return new Promise(function (resolve) {
     if (!url) return resolve(false);
-    $httpClient.get({ url: url, headers: { "User-Agent": WX_UA } }, function (error, response) {
+    $httpClient.get({ url: url, headers: { "User-Agent": WX_UA }, "auto-redirect": false, "auto-cookie": false }, function (error, response) {
       if (error || !response) return resolve(false);
       const sc = (response.headers && (response.headers["Set-Cookie"] || response.headers["set-cookie"])) || "";
+      const scNames = String(Array.isArray(sc) ? sc.join(", ") : sc).split(/,(?=[^;]+?=)/).map(function (p) { const i = p.indexOf("="); return i > 0 ? p.slice(0, i).trim() : ""; }).filter(Boolean);
+      log("换新响应状态：" + response.status + "，Set-Cookie：" + (scNames.join(",") || "无"));
       let got = false;
       String(Array.isArray(sc) ? sc.join(", ") : sc).split(/,(?=[^;]+?=)/).forEach(function (part) {
         const m = part.match(/(sessionId|JSESSIONID|_login_mobile_|_login_user_id_)=([^;]+)/);
