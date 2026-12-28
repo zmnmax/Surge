@@ -9,7 +9,7 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Loon 本地 persistentStore，只发送给 sf-express.com 域名。
-// 与 Surge 版 v1.4.16 逻辑一致：通知去掉本次共获取。
+// 与 Surge 版 v1.4.17 逻辑一致：只保留签到与 App 凭证。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
