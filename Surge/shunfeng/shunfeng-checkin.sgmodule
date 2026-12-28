@@ -2,16 +2,16 @@
 #!desc=顺丰小程序每日签到 + 积分任务，凭证自动换新。
 #!author=zmnmax
 #!category=签到
-#!version=v1.4.10
+#!version=v1.4.11
 #!system=ios
 #!arguments=开启获取凭证:"顺丰",签到时间:"10 8 * * *",做积分任务:true,尝试全部任务:false,超时时间:180
 #!arguments-desc=开启获取凭证填「顺丰」抓取、填 # 关闭。签到时间五段 Cron，如 10 8 * * * 是 08:10。做积分任务/尝试全部任务填 true 或 false。须开脚本、重写与 MITM 并信任证书。
 
 [Script]
-顺丰每日签到 = type=cron,cronexp="{{{签到时间}}}",wake-system=true,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/Surge/shunfeng/shunfeng-checkin.js?v=1410,timeout={{{超时时间}}},script-update-interval=3600,argument="cron|{{{开启获取凭证}}}|{{{做积分任务}}}|{{{尝试全部任务}}}"
-{{{开启获取凭证}}}诊断请求 = type=http-request,pattern=^https:\/\/ucmp\.sf-express\.com\/.*(sfnewactivity|appOnLogin),requires-body=true,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/Surge/shunfeng/shunfeng-checkin.js?v=1410,timeout=10,script-update-interval=3600,argument="diagreq|{{{开启获取凭证}}}|{{{做积分任务}}}|{{{尝试全部任务}}}"
-{{{开启获取凭证}}}诊断响应 = type=http-response,pattern=^https:\/\/ucmp\.sf-express\.com\/.*(sfnewactivity|appOnLogin),requires-body=true,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/Surge/shunfeng/shunfeng-checkin.js?v=1410,timeout=10,script-update-interval=3600,argument="diagresp|{{{开启获取凭证}}}|{{{做积分任务}}}|{{{尝试全部任务}}}"
-{{{开启获取凭证}}}获取凭证 = type=http-request,pattern=^https:\/\/(mcs-mimp-web|ucmp)\.sf-express\.com\/,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/Surge/shunfeng/shunfeng-checkin.js?v=1410,timeout=10,script-update-interval=3600,argument="capture|{{{开启获取凭证}}}|{{{做积分任务}}}|{{{尝试全部任务}}}"
+顺丰每日签到 = type=cron,cronexp="{{{签到时间}}}",wake-system=true,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/Surge/shunfeng/shunfeng-checkin.js?v=1411,timeout={{{超时时间}}},script-update-interval=3600,argument="cron|{{{开启获取凭证}}}|{{{做积分任务}}}|{{{尝试全部任务}}}"
+{{{开启获取凭证}}}诊断请求 = type=http-request,pattern=^https:\/\/ucmp\.sf-express\.com\/.*(sfnewactivity|appOnLogin),requires-body=true,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/Surge/shunfeng/shunfeng-checkin.js?v=1411,timeout=10,script-update-interval=3600,argument="diagreq|{{{开启获取凭证}}}|{{{做积分任务}}}|{{{尝试全部任务}}}"
+{{{开启获取凭证}}}诊断响应 = type=http-response,pattern=^https:\/\/ucmp\.sf-express\.com\/.*(sfnewactivity|appOnLogin),requires-body=true,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/Surge/shunfeng/shunfeng-checkin.js?v=1411,timeout=10,script-update-interval=3600,argument="diagresp|{{{开启获取凭证}}}|{{{做积分任务}}}|{{{尝试全部任务}}}"
+{{{开启获取凭证}}}获取凭证 = type=http-request,pattern=^https:\/\/(mcs-mimp-web|ucmp)\.sf-express\.com\/,script-path=https://raw.githubusercontent.com/zmnmax/Surge/main/Surge/shunfeng/shunfeng-checkin.js?v=1411,timeout=10,script-update-interval=3600,argument="capture|{{{开启获取凭证}}}|{{{做积分任务}}}|{{{尝试全部任务}}}"
 
 [MITM]
 hostname = %APPEND% mcs-mimp-web.sf-express.com, ucmp.sf-express.com

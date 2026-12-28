@@ -9,7 +9,7 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Surge 本地 persistentStore，只发送给 sf-express.com 域名。
-// v1.4.10：积分只接受纯数字，乱码不显示并记返回结构。
+// v1.4.11：通知加本次共获取积分（签到前后积分差值）。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
@@ -411,6 +411,8 @@ async function main() {
       return;
     }
 
+    const startPoint = await queryPoint(cred);
+
     // 签到通道一
     const st = await mcsPost(cred, "memberNonactivity~integralSignV2Service", "getTodaySign", {});
     const stObj = (st.json && st.json.obj) || {};
@@ -450,6 +452,7 @@ async function main() {
     }
 
     const point = await queryPoint(cred);
+    if (point != null && startPoint != null && point >= startPoint) lines.push("本次共获取 +" + (point - startPoint) + " 分");
     if (point != null) lines.push("当前积分 " + point);
 
     notify("顺丰签到", lines.join("\n"));
