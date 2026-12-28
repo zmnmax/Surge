@@ -9,12 +9,13 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Loon 本地 persistentStore，只发送给 sf-express.com 域名。
-// 与 Surge 版 v1.4.11 逻辑一致：凭 suuid 现要签名链接换新 session，通知含本次共获取积分。
+// 与 Surge 版 v1.4.12 逻辑一致：生成链接带 Cookie 重放。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
 const CANDIDATE_URL_KEY = "shunfeng_checkin_candidate_url";
 const ACTIVITY_URL_KEY = "shunfeng_checkin_activity_url";
+const ACTIVITY_COOKIE_KEY = "shunfeng_checkin_activity_cookie";
 const MCS_HOST = "https://mcs-mimp-web.sf-express.com";
 const UCM_HOST = "https://ucmp.sf-express.com";
 const DEVICE_ID = "4fb7848b-4464-b178";
@@ -114,9 +115,16 @@ function capture(withDiag) {
     }
 
     // sfnewactivity 接口地址（含 suuid 参数）存本地，签到时凭它现要新的签名链接
-    if (/sfnewactivity/.test(reqUrl) && ($persistentStore.read(ACTIVITY_URL_KEY) || "") !== reqUrl) {
-      $persistentStore.write(reqUrl, ACTIVITY_URL_KEY);
-      log("生成链接接口已保存");
+    if (/sfnewactivity/.test(reqUrl)) {
+      if (($persistentStore.read(ACTIVITY_URL_KEY) || "") !== reqUrl) {
+        $persistentStore.write(reqUrl, ACTIVITY_URL_KEY);
+        log("生成链接接口已保存");
+      }
+      if (cookie && ($persistentStore.read(ACTIVITY_COOKIE_KEY) || "") !== cookie) {
+        $persistentStore.write(cookie, ACTIVITY_COOKIE_KEY);
+        const cnames = cookie.split(";").map(function (p) { return p.split("=")[0].trim(); }).filter(Boolean);
+        log("生成链接 Cookie 已保存，名：" + cnames.join(","));
+      }
     }
 
     if (Object.keys(captured).length) {
@@ -337,10 +345,23 @@ function refreshSession(cred, url) {
 function fetchFreshLink(activityUrl) {
   return new Promise(function (resolve) {
     if (!activityUrl) return resolve("");
-    $httpClient.get({ url: activityUrl, headers: { "User-Agent": WX_UA }, "auto-redirect": false, "auto-cookie": false }, function (error, response) {
+    const headers = { "User-Agent": WX_UA };
+    const actCookie = $persistentStore.read(ACTIVITY_COOKIE_KEY) || "";
+    if (actCookie) headers.Cookie = actCookie;
+    log("现要链接带 Cookie：" + (actCookie ? "是" : "否"));
+    $httpClient.get({ url: activityUrl, headers: headers, "auto-redirect": false, "auto-cookie": false }, function (error, response) {
       if (error || !response) { log("现要链接失败：" + (error || "无响应")); return resolve(""); }
       const loc = (response.headers && (response.headers["Location"] || response.headers["location"])) || "";
-      log("现要链接响应状态：" + response.status + "，跳转地址：" + (loc ? "有" : "无"));
+      let locInfo = "无";
+      if (loc) {
+        try {
+          const lu = new URL(loc, activityUrl);
+          const names = [];
+          lu.searchParams.forEach(function (v, k) { if (names.indexOf(k) === -1) names.push(k); });
+          locInfo = lu.hostname + lu.pathname + "，参数名：" + (names.join(",") || "无");
+        } catch (e) { locInfo = "有（解析失败）"; }
+      }
+      log("现要链接响应状态：" + response.status + "，跳转：" + locInfo);
       resolve(loc || "");
     });
   });
