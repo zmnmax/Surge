@@ -9,7 +9,7 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Surge 本地 persistentStore，只发送给 sf-express.com 域名。
-// v1.4.6：换新请求关自动跳转/自动 Cookie，直接接跳转响应里的新 session（此前自动跟随跳转把 Set-Cookie 吞了）。
+// v1.4.7：登录跳转链接直接存长效链接；先探 session、失效才换新；日志与通知精简，积分只显示数字。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
@@ -79,8 +79,6 @@ function capture() {
     const lower = {};
     Object.keys(headers).forEach(function (k) { lower[k.toLowerCase()] = headers[k]; });
     const reqUrl = $request.url || "";
-    // 只记域名和路径、不记参数，方便定位登录跳转请求有没有出现
-    try { const u = new URL(reqUrl); log("抓取请求 " + u.hostname + u.pathname); } catch (e) {}
 
     const captured = {};
     const cookie = lower["cookie"] || "";
@@ -94,33 +92,22 @@ function capture() {
     if (lower["suuid"]) captured.suuid = lower["suuid"];
     if (lower["deviceid"]) captured.deviceid = lower["deviceid"];
 
-    // 跳转链接只记参数名、不记参数值，方便判断带的是不是长效凭证
+    // 登录跳转链接（activityRedirect / shareGiftReceiveRedirect / shareRedirect）直接存为长效链接，
+    // 每次进积分页更新为最新一条；只记路径和参数名、不记参数值，首次抓到才通知
     if (/share\/(weChat|app)\/\w*Redirect/.test(reqUrl)) {
       try {
+        const u = new URL(reqUrl);
         const names = [];
-        new URL(reqUrl).searchParams.forEach(function (v, k) { if (names.indexOf(k) === -1) names.push(k); });
-        log("跳转链接参数名：" + (names.join(",") || "无"));
+        u.searchParams.forEach(function (v, k) { if (names.indexOf(k) === -1) names.push(k); });
+        log("抓到登录跳转链接 " + u.pathname + "，参数名：" + (names.join(",") || "无"));
       } catch (e) {}
-    }
-    // activityRedirect 是候选长效链接，先单独存，签到时试换新、验证能登录才转正
-    if (/share\/weChat\/activityRedirect/.test(reqUrl)) {
-      if (($persistentStore.read(CANDIDATE_URL_KEY) || "") !== reqUrl) {
-        $persistentStore.write(reqUrl, CANDIDATE_URL_KEY);
-        log("候选长效链接已保存，待签到时验证换新");
-        if (!$persistentStore.read(CANDIDATE_URL_KEY + "_notified")) {
-          $persistentStore.write("1", CANDIDATE_URL_KEY + "_notified");
-          notify("顺丰获取凭证", "候选长效链接已保存，待验证换新。");
-        }
-      }
-    }
-    // 长效登录链接单独存一个键，避免和并发的抓取请求共用一份存储互相覆盖
-    if (/shareGiftReceiveRedirect|share\/app\/shareRedirect/.test(reqUrl)) {
-      const oldLoginUrl = $persistentStore.read(LOGIN_URL_KEY) || "";
-      if (oldLoginUrl !== reqUrl) {
+      if (($persistentStore.read(LOGIN_URL_KEY) || "") !== reqUrl) {
         $persistentStore.write(reqUrl, LOGIN_URL_KEY);
-        notify("顺丰获取凭证", "长效登录链接已保存，之后签到自动换新凭证，不用再重抓。");
-      } else {
-        log("长效登录链接已存在，未变化");
+        log("长效链接已更新");
+        if (!$persistentStore.read(LOGIN_URL_KEY + "_notified")) {
+          $persistentStore.write("1", LOGIN_URL_KEY + "_notified");
+          notify("顺丰获取凭证", "长效链接已保存，签到时自动换新凭证。");
+        }
       }
     }
 
@@ -229,18 +216,20 @@ async function runTasks(cred, lines) {
     if (j.success === true && j.obj && j.obj.point) {
       doneCount++;
       donePoints += j.obj.point;
-      lines.push("任务「" + name + "」+" + j.obj.point + " 分");
+      log("任务「" + name + "」+" + j.obj.point + " 分");
     } else if (code === "600006" || /任务未完成/.test(j.errorMessage || "")) {
       needReal++;
     }
     await sleep(400);
   }
 
-  if (doneCount) lines.push("积分任务完成 " + doneCount + " 个，共 +" + donePoints + " 分");
-  else lines.push("积分任务无可自动完成项（未完成 " + todo.length + " 个）");
-  if (needReal) lines.push(needReal + " 个任务需真实寄件/下单才能完成");
-  if (skip) lines.push("跳过 " + skip + " 个需真实操作/消耗积分的任务");
-  if (tl.totalPoint != null && !cred.suuid) lines.push("当前积分约 " + tl.totalPoint);
+  const parts = [];
+  if (doneCount) parts.push("积分任务完成 " + doneCount + " 个，共 +" + donePoints + " 分");
+  else parts.push("积分任务无可自动完成项");
+  if (needReal) parts.push(needReal + " 个需真实寄件/下单");
+  if (skip) parts.push("跳过 " + skip + " 个");
+  lines.push(parts.join("，"));
+  if (tl.totalPoint != null && isFinite(Number(tl.totalPoint)) && !cred.suuid) lines.push("当前积分约 " + Number(tl.totalPoint));
   return {};
 }
 
@@ -261,7 +250,9 @@ async function queryPoint(cred) {
   });
   const o = r.json && r.json.obj;
   if (!o) return null;
-  return o.usablePoint != null ? o.usablePoint : o.point;
+  const v = o.usablePoint != null ? o.usablePoint : o.point;
+  if (v == null || !isFinite(Number(v))) { log("查积分返回非数字，已忽略"); return null; }
+  return Number(v);
 }
 
 // 用长效登录链接换新 session，只改传入的 cred 对象、不写存储，调用方验证后再保存
@@ -292,12 +283,15 @@ async function main() {
   log("每日签到开始");
   let cred = {};
   try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
-  const storedLoginUrl = $persistentStore.read(LOGIN_URL_KEY) || "";
-  if (storedLoginUrl) cred.loginUrl = storedLoginUrl;
-  else if (cred.loginUrl) $persistentStore.write(cred.loginUrl, LOGIN_URL_KEY);
-  const candidateUrl = $persistentStore.read(CANDIDATE_URL_KEY) || "";
-  log("长效登录链接：" + (cred.loginUrl ? "有" : "无") + "，候选链接：" + (candidateUrl ? "有" : "无"));
-  if (!cred.sessionId && !cred.JSESSIONID && !cred.loginUrl && !candidateUrl) {
+  // 长效链接单独存键；兼容 v1.4.5/1.4.6 的候选键，读到就迁移过来
+  let loginUrl = $persistentStore.read(LOGIN_URL_KEY) || cred.loginUrl || "";
+  if (!loginUrl) {
+    loginUrl = $persistentStore.read(CANDIDATE_URL_KEY) || "";
+    if (loginUrl) $persistentStore.write(loginUrl, LOGIN_URL_KEY);
+  }
+  cred.loginUrl = loginUrl;
+  log("长效链接：" + (loginUrl ? "有" : "无"));
+  if (!cred.sessionId && !cred.JSESSIONID && !loginUrl) {
     notify("顺丰签到失败", "还没抓到凭证：进顺丰小程序「我的 → 积分」停几秒再试。");
     $done({});
     return;
@@ -305,40 +299,35 @@ async function main() {
 
   const lines = [];
   try {
-    if (cred.loginUrl) {
-      if (await refreshSession(cred, cred.loginUrl)) $persistentStore.write(JSON.stringify(cred), STORE_KEY);
-    } else if (candidateUrl) {
-      // 候选链接先在副本上试换新并验证登录，成功才转正，失败不影响现有凭证
-      const trial = Object.assign({}, cred);
-      let promoted = false;
-      if (await refreshSession(trial, candidateUrl)) {
-        const tp = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(trial), {});
-        if (!tp.error && tp.json && tp.json.success && tp.json.obj && tp.json.obj.loginStatus === 1) {
-          cred = trial;
-          cred.loginUrl = candidateUrl;
-          $persistentStore.write(candidateUrl, LOGIN_URL_KEY);
-          $persistentStore.write(JSON.stringify(cred), STORE_KEY);
-          promoted = true;
-          lines.push("长效链接换新成功");
-          log("候选链接换新成功，已转正为长效登录链接");
-        }
-      }
-      if (!promoted) log("候选链接换新失败，回退现有凭证");
-    }
-    let probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
-    if (probe.error) { await sleep(5000); probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {}); }
-    if (probe.error) {
+    const probeLogin = async function () {
+      let p = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
+      if (p.error) { await sleep(5000); p = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {}); }
+      return p;
+    };
+    const loginOk = function (p) {
+      return !!(p && !p.error && p.json && p.json.success && p.json.obj && p.json.obj.loginStatus === 1);
+    };
+
+    // 先探现有 session，有效就直接签；失效或没有才用长效链接换新，避免换新请求顶掉可用 session
+    let probe = null;
+    if (cred.sessionId || cred.JSESSIONID) probe = await probeLogin();
+    if (probe && probe.error) {
       notify("顺丰签到失败", "网络失败（" + probe.error + "），稍后手动运行重试。");
       $done({});
       return;
     }
-    if (isExpired(probe) || !(probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus === 1)) {
-      if (cred.loginUrl && await refreshSession(cred, cred.loginUrl)) {
+    if (!loginOk(probe) && loginUrl) {
+      if (await refreshSession(cred, loginUrl)) {
         $persistentStore.write(JSON.stringify(cred), STORE_KEY);
-        probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
+        probe = await probeLogin();
       }
     }
-    if (isExpired(probe) || !(probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus === 1)) {
+    if (probe && probe.error) {
+      notify("顺丰签到失败", "网络失败（" + probe.error + "），稍后手动运行重试。");
+      $done({});
+      return;
+    }
+    if (!loginOk(probe)) {
       notify("顺丰签到失败", "凭证已失效：进顺丰小程序「我的 → 积分」重新抓一次。");
       $done({});
       return;
