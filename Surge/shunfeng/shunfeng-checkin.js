@@ -9,7 +9,7 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Surge 本地 persistentStore，只发送给 sf-express.com 域名。
-// v1.4.13：每次签到直接现要链接换新 session，失败回退旧 session。
+// v1.4.13：不抓 session，每次签到直接现要链接换新。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
@@ -89,7 +89,7 @@ function capture(withDiag) {
       if (i === -1) return;
       const k = pair.slice(0, i).trim();
       const v = pair.slice(i + 1).trim();
-      if (["sessionId", "JSESSIONID", "_login_mobile_", "_login_user_id_"].indexOf(k) !== -1 && v) captured[k] = v;
+      if (["_login_mobile_", "_login_user_id_"].indexOf(k) !== -1 && v) captured[k] = v; // 不抓 session，签到时现要链接换新
     });
     if (lower["suuid"]) captured.suuid = lower["suuid"];
     if (lower["deviceid"]) captured.deviceid = lower["deviceid"];

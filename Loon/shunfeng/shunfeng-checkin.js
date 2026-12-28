@@ -9,7 +9,7 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Loon 本地 persistentStore，只发送给 sf-express.com 域名。
-// 与 Surge 版 v1.4.12 逻辑一致：生成链接带 Cookie 重放。
+// 与 Surge 版 v1.4.13 逻辑一致：不抓 session，每次直接换新。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
@@ -90,7 +90,7 @@ function capture(withDiag) {
       if (i === -1) return;
       const k = pair.slice(0, i).trim();
       const v = pair.slice(i + 1).trim();
-      if (["sessionId", "JSESSIONID", "_login_mobile_", "_login_user_id_"].indexOf(k) !== -1 && v) captured[k] = v;
+      if (["_login_mobile_", "_login_user_id_"].indexOf(k) !== -1 && v) captured[k] = v; // 不抓 session，签到时现要链接换新
     });
     if (lower["suuid"]) captured.suuid = lower["suuid"];
     if (lower["deviceid"]) captured.deviceid = lower["deviceid"];
@@ -398,30 +398,16 @@ async function main() {
       return !!(p && !p.error && p.json && p.json.success && p.json.obj && p.json.obj.loginStatus === 1);
     };
 
-    // 先探现有 session，有效就直接签；失效或没有才用长效链接换新，避免换新请求顶掉可用 session
+    // 每次直接现要链接换新 session，不依赖旧 session；换新失败再回退旧 session 兜底
     let probe = null;
+    let refreshed = false;
+    if (activityUrl) {
+      const fresh = await fetchFreshLink(activityUrl);
+      if (fresh) refreshed = await refreshSession(cred, fresh);
+    }
+    if (!refreshed && loginUrl) refreshed = await refreshSession(cred, loginUrl);
+    if (refreshed) $persistentStore.write(JSON.stringify(cred), STORE_KEY);
     if (cred.sessionId || cred.JSESSIONID) probe = await probeLogin();
-    if (probe && probe.error) {
-      notify("顺丰签到失败", "网络失败（" + probe.error + "），稍后手动运行重试。");
-      $done();
-      return;
-    }
-    if (loginOk(probe) && activityUrl) {
-      // session 有效时也试一次现要链接（只看状态、不跟随），验证生成接口还通不通
-      await fetchFreshLink(activityUrl);
-    }
-    if (!loginOk(probe) && (activityUrl || loginUrl)) {
-      let refreshed = false;
-      if (activityUrl) {
-        const fresh = await fetchFreshLink(activityUrl);
-        if (fresh) refreshed = await refreshSession(cred, fresh);
-      }
-      if (!refreshed && loginUrl) refreshed = await refreshSession(cred, loginUrl);
-      if (refreshed) {
-        $persistentStore.write(JSON.stringify(cred), STORE_KEY);
-        probe = await probeLogin();
-      }
-    }
     if (probe && probe.error) {
       notify("顺丰签到失败", "网络失败（" + probe.error + "），稍后手动运行重试。");
       $done();
