@@ -17,8 +17,8 @@ tryAll = switch,false,type=boolean,tag=尝试全部任务,desc=连需真实操�
 timeout = input,180,type=number,tag=超时时间,desc=签到脚本最长运行秒数。
 
 [Script]
-request if ${url} ~= /^https:\/\/(mcs-mimp-web|ucmp)\.sf-express\.com\// then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js?v=144", {${doTasks}, ${tryAll}}) with enable=${captureEnabled}, timeout=10, tag="顺丰获取凭证", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
-cron ${cronExpression} then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js?v=144", {${doTasks}, ${tryAll}}) with timeout=${timeout}, tag="顺丰每日签到", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
+request if ${url} ~= /^https:\/\/(mcs-mimp-web|ucmp)\.sf-express\.com\// then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js?v=145", {${doTasks}, ${tryAll}}) with enable=${captureEnabled}, timeout=10, tag="顺丰获取凭证", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
+cron ${cronExpression} then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js?v=145", {${doTasks}, ${tryAll}}) with timeout=${timeout}, tag="顺丰每日签到", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
 
 [MITM]
 hostname = mcs-mimp-web.sf-express.com, ucmp.sf-express.com

@@ -9,10 +9,11 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Surge 本地 persistentStore，只发送给 sf-express.com 域名。
-// v1.4.4：抓取记录请求路径（不记参数），长效链接单独存键防并发覆盖，兼容 share/app/shareRedirect。
+// v1.4.5：小程序不再发 shareGiftReceiveRedirect，改抓同族 activityRedirect 作候选长效链接，签到时试换新、验证成功才转正，失败回退现有凭证。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
+const CANDIDATE_URL_KEY = "shunfeng_checkin_candidate_url";
 const MCS_HOST = "https://mcs-mimp-web.sf-express.com";
 const UCM_HOST = "https://ucmp.sf-express.com";
 const DEVICE_ID = "4fb7848b-4464-b178";
@@ -93,6 +94,25 @@ function capture() {
     if (lower["suuid"]) captured.suuid = lower["suuid"];
     if (lower["deviceid"]) captured.deviceid = lower["deviceid"];
 
+    // 跳转链接只记参数名、不记参数值，方便判断带的是不是长效凭证
+    if (/share\/(weChat|app)\/\w*Redirect/.test(reqUrl)) {
+      try {
+        const names = [];
+        new URL(reqUrl).searchParams.forEach(function (v, k) { if (names.indexOf(k) === -1) names.push(k); });
+        log("跳转链接参数名：" + (names.join(",") || "无"));
+      } catch (e) {}
+    }
+    // activityRedirect 是候选长效链接，先单独存，签到时试换新、验证能登录才转正
+    if (/share\/weChat\/activityRedirect/.test(reqUrl)) {
+      if (($persistentStore.read(CANDIDATE_URL_KEY) || "") !== reqUrl) {
+        $persistentStore.write(reqUrl, CANDIDATE_URL_KEY);
+        log("候选长效链接已保存，待签到时验证换新");
+        if (!$persistentStore.read(CANDIDATE_URL_KEY + "_notified")) {
+          $persistentStore.write("1", CANDIDATE_URL_KEY + "_notified");
+          notify("顺丰获取凭证", "候选长效链接已保存，待验证换新。");
+        }
+      }
+    }
     // 长效登录链接单独存一个键，避免和并发的抓取请求共用一份存储互相覆盖
     if (/shareGiftReceiveRedirect|share\/app\/shareRedirect/.test(reqUrl)) {
       const oldLoginUrl = $persistentStore.read(LOGIN_URL_KEY) || "";
@@ -244,11 +264,11 @@ async function queryPoint(cred) {
   return o.usablePoint != null ? o.usablePoint : o.point;
 }
 
-// 用长效登录链接（shareGiftReceiveRedirect，含 refresh_token）换新 session
-function refreshSession(cred) {
+// 用长效登录链接换新 session，只改传入的 cred 对象、不写存储，调用方验证后再保存
+function refreshSession(cred, url) {
   return new Promise(function (resolve) {
-    if (!cred.loginUrl) return resolve(false);
-    $httpClient.get({ url: cred.loginUrl, headers: { "User-Agent": WX_UA } }, function (error, response) {
+    if (!url) return resolve(false);
+    $httpClient.get({ url: url, headers: { "User-Agent": WX_UA } }, function (error, response) {
       if (error || !response) return resolve(false);
       const sc = (response.headers && (response.headers["Set-Cookie"] || response.headers["set-cookie"])) || "";
       let got = false;
@@ -258,7 +278,6 @@ function refreshSession(cred) {
       });
       if (got) {
         cred._refreshedAt = Date.now();
-        $persistentStore.write(JSON.stringify(cred), STORE_KEY);
         log("已用登录链接换新 session");
       }
       resolve(got);
@@ -274,8 +293,9 @@ async function main() {
   const storedLoginUrl = $persistentStore.read(LOGIN_URL_KEY) || "";
   if (storedLoginUrl) cred.loginUrl = storedLoginUrl;
   else if (cred.loginUrl) $persistentStore.write(cred.loginUrl, LOGIN_URL_KEY);
-  log("长效登录链接：" + (cred.loginUrl ? "有" : "无"));
-  if (!cred.sessionId && !cred.JSESSIONID && !cred.loginUrl) {
+  const candidateUrl = $persistentStore.read(CANDIDATE_URL_KEY) || "";
+  log("长效登录链接：" + (cred.loginUrl ? "有" : "无") + "，候选链接：" + (candidateUrl ? "有" : "无"));
+  if (!cred.sessionId && !cred.JSESSIONID && !cred.loginUrl && !candidateUrl) {
     notify("顺丰签到失败", "还没抓到凭证：进顺丰小程序「我的 → 积分」停几秒再试。");
     $done({});
     return;
@@ -283,7 +303,26 @@ async function main() {
 
   const lines = [];
   try {
-    if (cred.loginUrl) await refreshSession(cred);
+    if (cred.loginUrl) {
+      if (await refreshSession(cred, cred.loginUrl)) $persistentStore.write(JSON.stringify(cred), STORE_KEY);
+    } else if (candidateUrl) {
+      // 候选链接先在副本上试换新并验证登录，成功才转正，失败不影响现有凭证
+      const trial = Object.assign({}, cred);
+      let promoted = false;
+      if (await refreshSession(trial, candidateUrl)) {
+        const tp = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(trial), {});
+        if (!tp.error && tp.json && tp.json.success && tp.json.obj && tp.json.obj.loginStatus === 1) {
+          cred = trial;
+          cred.loginUrl = candidateUrl;
+          $persistentStore.write(candidateUrl, LOGIN_URL_KEY);
+          $persistentStore.write(JSON.stringify(cred), STORE_KEY);
+          promoted = true;
+          lines.push("长效链接换新成功");
+          log("候选链接换新成功，已转正为长效登录链接");
+        }
+      }
+      if (!promoted) log("候选链接换新失败，回退现有凭证");
+    }
     let probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
     if (probe.error) { await sleep(5000); probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {}); }
     if (probe.error) {
@@ -292,7 +331,8 @@ async function main() {
       return;
     }
     if (isExpired(probe) || !(probe.json && probe.json.success && probe.json.obj && probe.json.obj.loginStatus === 1)) {
-      if (await refreshSession(cred)) {
+      if (cred.loginUrl && await refreshSession(cred, cred.loginUrl)) {
+        $persistentStore.write(JSON.stringify(cred), STORE_KEY);
         probe = await post(MCS_HOST + "/mcs-mimp/ifLogin", mcsHeaders(cred), {});
       }
     }
