@@ -9,9 +9,10 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Loon 本地 persistentStore，只发送给 sf-express.com 域名。
-// 与 Surge 版 v1.4.3 逻辑一致：抓长效登录链接，签到前自动换新 session，无保活。
+// 与 Surge 版 v1.4.4 逻辑一致：抓长效登录链接（单独存键防并发覆盖，兼容两种跳转链接），签到前自动换新 session，无保活，抓取记录请求路径。
 
 const STORE_KEY = "shunfeng_checkin_credential";
+const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
 const MCS_HOST = "https://mcs-mimp-web.sf-express.com";
 const UCM_HOST = "https://ucmp.sf-express.com";
 const DEVICE_ID = "4fb7848b-4464-b178";
@@ -77,40 +78,52 @@ function capture() {
     const headers = $request.headers || {};
     const lower = {};
     Object.keys(headers).forEach(function (k) { lower[k.toLowerCase()] = headers[k]; });
+    const reqUrl = $request.url || "";
+    // 只记域名和路径、不记参数，方便定位登录跳转请求有没有出现
+    try { const u = new URL(reqUrl); log("抓取请求 " + u.hostname + u.pathname); } catch (e) {}
 
-    let cred = {};
-    try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
-    const before = JSON.stringify(cred);
-
+    const captured = {};
     const cookie = lower["cookie"] || "";
     cookie.split(";").forEach(function (pair) {
       const i = pair.indexOf("=");
       if (i === -1) return;
       const k = pair.slice(0, i).trim();
       const v = pair.slice(i + 1).trim();
-      if (["sessionId", "JSESSIONID", "_login_mobile_", "_login_user_id_"].indexOf(k) !== -1 && v) cred[k] = v;
+      if (["sessionId", "JSESSIONID", "_login_mobile_", "_login_user_id_"].indexOf(k) !== -1 && v) captured[k] = v;
     });
-    if (lower["suuid"]) cred.suuid = lower["suuid"];
-    const reqUrl = $request.url || "";
-    if (reqUrl.indexOf("shareGiftReceiveRedirect") !== -1 && cred.loginUrl !== reqUrl) { cred.loginUrl = reqUrl; notify("顺丰获取凭证", "长效登录链接已保存，之后签到自动换新凭证，不用再重抓。"); }
-    if (lower["deviceid"]) cred.deviceid = lower["deviceid"];
+    if (lower["suuid"]) captured.suuid = lower["suuid"];
+    if (lower["deviceid"]) captured.deviceid = lower["deviceid"];
 
-    const oldSession = JSON.parse(before || "{}").sessionId || JSON.parse(before || "{}").JSESSIONID || "";
-    const newSession = cred.sessionId || cred.JSESSIONID || "";
-    if (newSession && newSession !== oldSession) {
-      // sessionId 变化（首次抓到或过期后重新抓到）时通知，10 分钟内只通知一次防刷屏
-      const now = Date.now();
-      if (!cred._notifiedAt || now - cred._notifiedAt > 10 * 60 * 1000) {
-        cred._notifiedAt = now;
-        notify("顺丰获取凭证", oldSession ? "凭证已更新。" : "凭证已抓齐，可关掉插件参数「开启获取凭证」。");
+    // 长效登录链接单独存一个键，避免和并发的抓取请求共用一份存储互相覆盖
+    if (/shareGiftReceiveRedirect|share\/app\/shareRedirect/.test(reqUrl)) {
+      const oldLoginUrl = $persistentStore.read(LOGIN_URL_KEY) || "";
+      if (oldLoginUrl !== reqUrl) {
+        $persistentStore.write(reqUrl, LOGIN_URL_KEY);
+        notify("顺丰获取凭证", "长效登录链接已保存，之后签到自动换新凭证，不用再重抓。");
+      } else {
+        log("长效登录链接已存在，未变化");
       }
     }
-    const after = JSON.stringify(cred);
-    if (after !== before && (cred.sessionId || cred.JSESSIONID || cred.suuid)) {
-      $persistentStore.write(after, STORE_KEY);
+
+    if (Object.keys(captured).length) {
+      // 写之前重新读最新存储再合并，只覆盖本次请求抓到的字段
+      let fresh = {};
+      try { fresh = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
+      const oldSession = fresh.sessionId || fresh.JSESSIONID || "";
+      const newSession = captured.sessionId || captured.JSESSIONID || "";
+      const merged = Object.assign({}, fresh, captured);
+      if (newSession && newSession !== oldSession) {
+        // sessionId 变化（首次抓到或过期后重新抓到）时通知，10 分钟内只通知一次防刷屏
+        const now = Date.now();
+        if (!merged._notifiedAt || now - merged._notifiedAt > 10 * 60 * 1000) {
+          merged._notifiedAt = now;
+          notify("顺丰获取凭证", oldSession ? "凭证已更新。" : "凭证已抓齐，可关掉插件参数「开启获取凭证」。");
+        }
+      }
+      $persistentStore.write(JSON.stringify(merged), STORE_KEY);
     }
-  } catch (e) {}
-  $done({});
+  } catch (e) { log("抓取异常：" + (e && e.message ? e.message : e)); }
+  $done();
 }
 
 // ---------- MCS 引擎 ----------
@@ -259,6 +272,10 @@ async function main() {
   log("每日签到开始");
   let cred = {};
   try { cred = JSON.parse($persistentStore.read(STORE_KEY) || "{}"); } catch (e) {}
+  const storedLoginUrl = $persistentStore.read(LOGIN_URL_KEY) || "";
+  if (storedLoginUrl) cred.loginUrl = storedLoginUrl;
+  else if (cred.loginUrl) $persistentStore.write(cred.loginUrl, LOGIN_URL_KEY);
+  log("长效登录链接：" + (cred.loginUrl ? "有" : "无"));
   if (!cred.sessionId && !cred.JSESSIONID && !cred.loginUrl) {
     notify("顺丰签到失败", "还没抓到凭证：进顺丰小程序「我的 → 积分」停几秒再试。");
     $done();
