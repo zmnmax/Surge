@@ -9,7 +9,7 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Surge 本地 persistentStore，只发送给 sf-express.com 域名。
-// v1.4.7：登录跳转链接直接存长效链接；先探 session、失效才换新；日志与通知精简，积分只显示数字。
+// v1.4.8：诊断版，抓 sfnewactivity/appOnLogin 请求与响应字段结构（只记字段名/类型），查脚本能否自己生成签名链接。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
@@ -73,7 +73,7 @@ function get(url, headers) {
 }
 
 // ---------- 抓取凭证 ----------
-function capture() {
+function capture(withDiag) {
   try {
     const headers = $request.headers || {};
     const lower = {};
@@ -129,7 +129,51 @@ function capture() {
       $persistentStore.write(JSON.stringify(merged), STORE_KEY);
     }
   } catch (e) { log("抓取异常：" + (e && e.message ? e.message : e)); }
+  if (withDiag) diagRequest();
   $done({});
+}
+
+
+// ---------- 诊断：生成链接的接口结构（只记字段名/类型，不记值） ----------
+function describeStructure(v, depth) {
+  depth = depth || 0;
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "array(" + v.length + ")" + (v.length && depth < 4 ? "[" + describeStructure(v[0], depth + 1) + "]" : "");
+  const t = typeof v;
+  if (t === "object") {
+    if (depth >= 4) return "object";
+    const parts = Object.keys(v).slice(0, 30).map(function (k) { return k + ":" + describeStructure(v[k], depth + 1); });
+    return "{" + parts.join(", ") + "}";
+  }
+  if (t === "string") return "string(" + v.length + ")";
+  return t;
+}
+
+function diagRequest() {
+  try {
+    const u = new URL($request.url || "");
+    const qnames = [];
+    u.searchParams.forEach(function (v, k) { if (qnames.indexOf(k) === -1) qnames.push(k); });
+    log("[诊断] 请求 " + ($request.method || "?") + " " + u.pathname + "，查询参数名：" + (qnames.join(",") || "无"));
+    log("[诊断] 请求头名：" + Object.keys($request.headers || {}).join(","));
+    const body = $request.body || "";
+    if (!body) { log("[诊断] 请求体：无"); return; }
+    let parsed = null;
+    try { parsed = JSON.parse(body); } catch (e) {}
+    log("[诊断] 请求体结构：" + (parsed ? describeStructure(parsed) : "非JSON，长度 " + body.length));
+  } catch (e) { log("[诊断] 请求诊断异常：" + (e && e.message ? e.message : e)); }
+}
+
+function diagResponse() {
+  try {
+    const u = new URL($request.url || "");
+    log("[诊断] 响应 " + u.pathname + "，状态 " + ($response.status || "?") + "，响应头名：" + Object.keys($response.headers || {}).join(","));
+    const body = typeof $response.body === "string" ? $response.body : "";
+    log("[诊断] 响应体长度 " + body.length + "，含activityRedirect：" + (body.indexOf("activityRedirect") !== -1) + "，含shareGiftReceiveRedirect：" + (body.indexOf("shareGiftReceiveRedirect") !== -1));
+    let parsed = null;
+    try { parsed = JSON.parse(body); } catch (e) {}
+    if (parsed) log("[诊断] 响应体结构：" + describeStructure(parsed));
+  } catch (e) { log("[诊断] 响应诊断异常：" + (e && e.message ? e.message : e)); }
 }
 
 // ---------- MCS 引擎 ----------
@@ -382,7 +426,12 @@ async function main() {
 }
 
 if (MODE === "capture") {
-  capture();
+  capture(false);
+} else if (MODE === "diagreq") {
+  capture(true);
+} else if (MODE === "diagresp") {
+  diagResponse();
+  $done({});
 } else {
   main();
 }
