@@ -9,7 +9,7 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Surge 本地 persistentStore，只发送给 sf-express.com 域名。
-// v1.4.9：存 sfnewactivity 接口地址，签到时凭 suuid 现要签名链接换新 session；诊断脚本保留。
+// v1.4.10：积分只接受纯数字，乱码不显示并记返回结构。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
@@ -280,7 +280,7 @@ async function runTasks(cred, lines) {
   if (needReal) parts.push(needReal + " 个需真实寄件/下单");
   if (skip) parts.push("跳过 " + skip + " 个");
   lines.push(parts.join("，"));
-  if (tl.totalPoint != null && isFinite(Number(tl.totalPoint)) && !cred.suuid) lines.push("当前积分约 " + Number(tl.totalPoint));
+  if (!cred.suuid && ((typeof tl.totalPoint === "number" && isFinite(tl.totalPoint)) || (typeof tl.totalPoint === "string" && /^\d+$/.test(tl.totalPoint.trim())))) lines.push("当前积分约 " + Number(tl.totalPoint));
   return {};
 }
 
@@ -300,10 +300,12 @@ async function queryPoint(cred) {
     Referer: "https://servicewechat.com/wxd4185d00bf7e08ac/738/page-frame.html",
   });
   const o = r.json && r.json.obj;
-  if (!o) return null;
+  if (!o || typeof o !== "object") { log("查积分返回结构：" + describeStructure(r.json)); return null; }
   const v = o.usablePoint != null ? o.usablePoint : o.point;
-  if (v == null || !isFinite(Number(v))) { log("查积分返回非数字，已忽略"); return null; }
-  return Number(v);
+  if (typeof v === "number" && isFinite(v)) return v;
+  if (typeof v === "string" && /^\d+$/.test(v.trim())) return Number(v.trim());
+  log("查积分返回非纯数字，已忽略，结构：" + describeStructure(o));
+  return null;
 }
 
 // 用长效登录链接换新 session，只改传入的 cred 对象、不写存储，调用方验证后再保存
