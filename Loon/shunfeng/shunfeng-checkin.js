@@ -9,7 +9,7 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Loon 本地 persistentStore，只发送给 sf-express.com 域名。
-// 与 Surge 版 v1.4.14 逻辑一致：抓 App universalSign 重放换新。
+// 与 Surge 版 v1.4.15 逻辑一致：积分查询走新 session。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
@@ -312,12 +312,22 @@ async function runTasks(cred, lines) {
   if (needReal) parts.push(needReal + " 个需真实寄件/下单");
   if (skip) parts.push("跳过 " + skip + " 个");
   lines.push(parts.join("，"));
-  if (!cred.suuid && ((typeof tl.totalPoint === "number" && isFinite(tl.totalPoint)) || (typeof tl.totalPoint === "string" && /^\d+$/.test(tl.totalPoint.trim())))) lines.push("当前积分约 " + Number(tl.totalPoint));
+  if (false && ((typeof tl.totalPoint === "number" && isFinite(tl.totalPoint)) || (typeof tl.totalPoint === "string" && /^\d+$/.test(tl.totalPoint.trim())))) lines.push("当前积分约 " + Number(tl.totalPoint));
   return {};
 }
 
 async function queryPoint(cred) {
-  if (!cred.suuid) return null;
+  const viaSuuid = cred.suuid ? await queryPointBySuuid(cred) : null;
+  if (viaSuuid != null) return viaSuuid;
+  // suuid 过期时用新 session 查任务列表里的总积分
+  const r = await mcsPost(cred, "memberNonactivity~integralTaskStrategyService", "queryPointTaskAndSignFromES", { channelType: "1" });
+  const tp = r.json && r.json.obj && r.json.obj.totalPoint;
+  if (typeof tp === "number" && isFinite(tp)) return tp;
+  if (typeof tp === "string" && /^\d+$/.test(tp.trim())) return Number(tp.trim());
+  return null;
+}
+
+async function queryPointBySuuid(cred) {
   const r = await get(UCM_HOST + "/cx-wechat-member/member/memGrade/queryPoint?flag=2", {
     "User-Agent": WX_UA,
     Accept: "application/json",
