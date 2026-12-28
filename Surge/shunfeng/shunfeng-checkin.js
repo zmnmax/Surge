@@ -9,7 +9,7 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Surge 本地 persistentStore，只发送给 sf-express.com 域名。
-// v1.4.12：生成链接带 Cookie 重放，日志记跳转路径与 Cookie 名。
+// v1.4.13：每次签到直接现要链接换新 session，失败回退旧 session。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
@@ -397,30 +397,16 @@ async function main() {
       return !!(p && !p.error && p.json && p.json.success && p.json.obj && p.json.obj.loginStatus === 1);
     };
 
-    // 先探现有 session，有效就直接签；失效或没有才用长效链接换新，避免换新请求顶掉可用 session
+    // 每次直接现要链接换新 session，不依赖旧 session；换新失败再回退旧 session 兜底
     let probe = null;
+    let refreshed = false;
+    if (activityUrl) {
+      const fresh = await fetchFreshLink(activityUrl);
+      if (fresh) refreshed = await refreshSession(cred, fresh);
+    }
+    if (!refreshed && loginUrl) refreshed = await refreshSession(cred, loginUrl);
+    if (refreshed) $persistentStore.write(JSON.stringify(cred), STORE_KEY);
     if (cred.sessionId || cred.JSESSIONID) probe = await probeLogin();
-    if (probe && probe.error) {
-      notify("顺丰签到失败", "网络失败（" + probe.error + "），稍后手动运行重试。");
-      $done({});
-      return;
-    }
-    if (loginOk(probe) && activityUrl) {
-      // session 有效时也试一次现要链接（只看状态、不跟随），验证生成接口还通不通
-      await fetchFreshLink(activityUrl);
-    }
-    if (!loginOk(probe) && (activityUrl || loginUrl)) {
-      let refreshed = false;
-      if (activityUrl) {
-        const fresh = await fetchFreshLink(activityUrl);
-        if (fresh) refreshed = await refreshSession(cred, fresh);
-      }
-      if (!refreshed && loginUrl) refreshed = await refreshSession(cred, loginUrl);
-      if (refreshed) {
-        $persistentStore.write(JSON.stringify(cred), STORE_KEY);
-        probe = await probeLogin();
-      }
-    }
     if (probe && probe.error) {
       notify("顺丰签到失败", "网络失败（" + probe.error + "），稍后手动运行重试。");
       $done({});
