@@ -9,13 +9,14 @@
 //    参数「尝试全部任务」打开则全部尝试（服务端会拒绝未真实完成的）。
 // 接口与任务策略参考社区青龙脚本 yang7758258/ohhh_QL-Script 的 sf_qinglong.js（作者 Mist）。
 // 凭证只保存在 Surge 本地 persistentStore，只发送给 sf-express.com 域名。
-// v1.4.13：不抓 session，每次签到直接现要链接换新。
+// v1.4.14：抓 App universalSign 请求，每次重放换新 session。
 
 const STORE_KEY = "shunfeng_checkin_credential";
 const LOGIN_URL_KEY = "shunfeng_checkin_login_url";
 const CANDIDATE_URL_KEY = "shunfeng_checkin_candidate_url";
 const ACTIVITY_URL_KEY = "shunfeng_checkin_activity_url";
 const ACTIVITY_COOKIE_KEY = "shunfeng_checkin_activity_cookie";
+const APP_KEY = "shunfeng_checkin_app_request";
 const MCS_HOST = "https://mcs-mimp-web.sf-express.com";
 const UCM_HOST = "https://ucmp.sf-express.com";
 const DEVICE_ID = "4fb7848b-4464-b178";
@@ -124,6 +125,28 @@ function capture(withDiag) {
         const cnames = cookie.split(";").map(function (p) { return p.split("=")[0].trim(); }).filter(Boolean);
         log("生成链接 Cookie 已保存，名：" + cnames.join(","));
       }
+    }
+
+    // App 进会员页的 universalSign 请求（含 App 长期 token），存整条请求供签到重放
+    if (/universalSign/.test(reqUrl)) {
+      try {
+        const b = JSON.parse($request.body || "{}");
+        if (b && b.name === "mcs-mimp-web.sf-express.com" && lower["token"]) {
+          const hdrs = {};
+          Object.keys(headers).forEach(function (k) {
+            const lk = k.toLowerCase();
+            if (["cookie", "content-length", "host", "connection", "accept-encoding"].indexOf(lk) === -1) hdrs[lk] = headers[k];
+          });
+          const oldApp = JSON.parse($persistentStore.read(APP_KEY) || "null");
+          $persistentStore.write(JSON.stringify({ url: reqUrl, headers: hdrs, body: $request.body }), APP_KEY);
+          log("App 登录请求已保存");
+          if (!oldApp || !oldApp.headers || oldApp.headers.token !== hdrs.token) {
+            notify("顺丰获取凭证", "App 登录凭证已保存，签到时自动换新。");
+          }
+        } else {
+          log("universalSign 非会员页或无 token，跳过");
+        }
+      } catch (e) { log("universalSign 解析失败"); }
     }
 
     if (Object.keys(captured).length) {
@@ -340,6 +363,26 @@ function refreshSession(cred, url) {
 }
 
 
+
+// 重放 App universalSign 请求拿 sign，再拼 activityRedirect 换 session
+function replayAppRequest() {
+  return new Promise(function (resolve) {
+    let app = null;
+    try { app = JSON.parse($persistentStore.read(APP_KEY) || "null"); } catch (e) {}
+    if (!app || !app.url || !app.headers) { log("App 登录请求：无"); return resolve(""); }
+    log("App 登录请求：有，重放换 sign");
+    $httpClient.post({ url: app.url, headers: app.headers, body: app.body, "auto-cookie": false }, function (error, response, data) {
+      if (error || !response) { log("App 重放失败：" + (error || "无响应")); return resolve(""); }
+      let sign = "";
+      try { const j = JSON.parse(data || "{}"); sign = (j.success && j.obj && j.obj.sign) || ""; } catch (e) {}
+      log("App 重放响应状态：" + response.status + "，sign：" + (sign ? "有" : "无"));
+      if (!sign) return resolve("");
+      const biz = JSON.stringify({ path: "/up-member/newHome", supportShare: "YES", from: "autoappmy" });
+      resolve("https://mcs-mimp-web.sf-express.com/mcs-mimp/share/app/activityRedirect?sign=" + encodeURIComponent(sign) + "&source=SFAPP&bizCode=" + encodeURIComponent(biz));
+    });
+  });
+}
+
 // 凭 suuid 调用 sfnewactivity 现要一条新的签名链接，返回跳转地址或空
 function fetchFreshLink(activityUrl) {
   return new Promise(function (resolve) {
@@ -380,7 +423,7 @@ async function main() {
   cred.loginUrl = loginUrl;
   const activityUrl = $persistentStore.read(ACTIVITY_URL_KEY) || "";
   log("长效链接：" + (loginUrl ? "有" : "无") + "，生成链接接口：" + (activityUrl ? "有" : "无"));
-  if (!cred.sessionId && !cred.JSESSIONID && !loginUrl && !activityUrl) {
+  if (!cred.sessionId && !cred.JSESSIONID && !loginUrl && !activityUrl && !$persistentStore.read(APP_KEY)) {
     notify("顺丰签到失败", "还没抓到凭证：进顺丰小程序「我的 → 积分」停几秒再试。");
     $done({});
     return;
@@ -400,7 +443,9 @@ async function main() {
     // 每次直接现要链接换新 session，不依赖旧 session；换新失败再回退旧 session 兜底
     let probe = null;
     let refreshed = false;
-    if (activityUrl) {
+    const appLink = await replayAppRequest();
+    if (appLink) refreshed = await refreshSession(cred, appLink);
+    if (!refreshed && activityUrl) {
       const fresh = await fetchFreshLink(activityUrl);
       if (fresh) refreshed = await refreshSession(cred, fresh);
     }
