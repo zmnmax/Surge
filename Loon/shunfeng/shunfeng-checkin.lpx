@@ -1,25 +1,25 @@
 #!name=顺丰签到
-#!desc=顺丰小程序每日签到 + 积分任务，凭证自动换新。须开脚本与 MitM 并信任证书。
+#!desc=顺丰 App 每日签到 + 积分任务，凭证自动换新。须开脚本与 MitM 并信任证书。
 #!author=zmnmax
 #!homepage=https://github.com/zmnmax/Surge
 #!icon=https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png
 #!source=b7badeae567fae5fc09e0519e657569245742d2d5d3a274274b438a391dd2421
 #!system=iOS
 #!loon_version=3.5.1(983)
-#!date=2026-12-28
+#!date=2026-12-29
 #!tag=签到
 
 [Argument]
-captureEnabled = switch,true,type=boolean,tag=开启获取凭证,desc=开启后进顺丰小程序「我的 → 积分」自动保存凭证和长效登录链接，抓到后可关。
+captureEnabled = switch,true,type=boolean,tag=开启获取凭证,desc=开启后进顺丰 App「我的 → 会员/积分」自动保存凭证，抓到后可关。
 cronExpression = input,"10 8 * * *",type=string,tag=签到时间,desc=五段 Cron，如 10 8 * * * 是 08:10。
 doTasks = switch,true,type=boolean,tag=做积分任务,desc=签到后做能自动完成的积分任务，需真实寄件/下单/消耗积分的跳过。
 tryAll = switch,false,type=boolean,tag=尝试全部任务,desc=连需真实操作的任务也尝试上报，服务端拒绝未真实完成的。
 timeout = input,180,type=number,tag=超时时间,desc=签到脚本最长运行秒数。
 
 [Script]
-cron ${cronExpression} then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js?v=1417", {${doTasks}, ${tryAll}}) with timeout=${timeout}, tag="顺丰每日签到", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
+cron ${cronExpression} then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js?v=1418", {${doTasks}, ${tryAll}}) with timeout=${timeout}, tag="顺丰每日签到", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
 
-request if ${url} ~= /^https:\/\/ccsp-egmas\.sf-express\.com\/cx-app-member\/member\/app\/user\/universalSign/ then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js?v=1417", {${doTasks}, ${tryAll}}) with enable=${captureEnabled}, timeout=10, requires_body=true, tag="顺丰获取App凭证", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
+request if ${url} ~= /^https:\/\/ccsp-egmas\.sf-express\.com\/cx-app-member\/member\/app\/user\/universalSign/ then script("https://raw.githubusercontent.com/zmnmax/Surge/main/Loon/shunfeng/shunfeng-checkin.js?v=1418", {${doTasks}, ${tryAll}}) with enable=${captureEnabled}, timeout=10, requires_body=true, tag="顺丰获取App凭证", img_url="https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/SF-Express.png"
 
 [MITM]
 hostname = ccsp-egmas.sf-express.com
